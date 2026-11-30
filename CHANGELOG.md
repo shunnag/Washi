@@ -10,6 +10,14 @@
 
 - `./` や `/` で始まるエントリ名の別名を作るとき、該当するエントリが無い通常の本では、
   衝突検査のために全エントリ名を小文字化しない(Washi-3r1)。
+- 内部の読み込み・解析・検索・配信経路の不要な確保と再走査を削減した(公開 API と動作は不変):
+  `RescuingContainerReader` の大文字小文字救済索引を最初の不一致まで遅延構築、
+  `ZipArchive` の deflate 展開で圧縮データの複製を廃し出力窓ごとに CRC-32 を同時計算、
+  `XMLCharsetDetector` / `WashiXML` の正規表現を事前コンパイルし UTF-16 正規化と定義済み 5 実体の判定を高速化、
+  `EPUBTextExtraction` の祖先走査と空白正規化を単一走査化、
+  `EPUBSearch` の全半角畳み込みで中間文字配列を廃止、
+  `EPUBSchemeHandler` の UTF-8 妥当性検査をメインスレッドでの `String` 確保なしに変更、
+  `EPUBPaginationCensus` の項目ごと setup JSON の再直列化をキャッシュ。
 
 ## [1.27.2] - 2026-11-09
 

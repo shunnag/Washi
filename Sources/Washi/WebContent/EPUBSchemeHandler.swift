@@ -174,10 +174,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 return
             }
             if Self.isImageWrapperURL(url),
-               let entry = publication.readingOrder.first(where: {
-                   $0.resolvedContainerPath == path
-                       && Self.requiresImageWrapper($0.resolvedItem.mediaType)
-               }),
+               let entry = Self.imageWrapperEntry(forPath: path, in: publication),
                let resourceURL = self?.url(forContainerPath: path),
                let wrapper = Self.imageWrapperData(
                    imageURL: resourceURL, title: entry.resolvedItem.id)
@@ -340,11 +337,72 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         else { return contentType }
         // cooViewer-oxr.12: UTF-8 として正しい本文では古い meta 宣言を採用せず、
         // WebKit が誤った Shift_JIS 等で再解釈しないよう明示的に UTF-8 を返す。
-        if String(data: data, encoding: .utf8) != nil {
+        // メインスレッドで本文全体の String を確保せず、生バイトの UTF-8 妥当性だけを検査する。
+        if isValidUTF8(data) {
             return "\(type); charset=utf-8"
         }
         return "\(type); charset=\(charset)"
     }
+
+    /// RFC 3629 に従うゼロ確保の UTF-8 バイト列妥当性検査。
+    private static func isValidUTF8(_ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var i = 0
+            let count = bytes.count
+            while i < count {
+                let b0 = bytes[i]
+                if b0 < 0x80 {
+                    i += 1
+                } else if b0 >= 0xC2 && b0 <= 0xDF {
+                    guard i + 1 < count, (bytes[i + 1] & 0xC0) == 0x80 else { return false }
+                    i += 2
+                } else if b0 >= 0xE0 && b0 <= 0xEF {
+                    guard i + 2 < count else { return false }
+                    let b1 = bytes[i + 1], b2 = bytes[i + 2]
+                    guard (b1 & 0xC0) == 0x80, (b2 & 0xC0) == 0x80 else { return false }
+                    if b0 == 0xE0 && b1 < 0xA0 { return false } // 冗長符号
+                    if b0 == 0xED && b1 >= 0xA0 { return false } // サロゲート領域
+                    i += 3
+                } else if b0 >= 0xF0 && b0 <= 0xF4 {
+                    guard i + 3 < count else { return false }
+                    let b1 = bytes[i + 1], b2 = bytes[i + 2], b3 = bytes[i + 3]
+                    guard (b1 & 0xC0) == 0x80, (b2 & 0xC0) == 0x80, (b3 & 0xC0) == 0x80 else {
+                        return false
+                    }
+                    if b0 == 0xF0 && b1 < 0x90 { return false } // 冗長符号
+                    if b0 == 0xF4 && b1 >= 0x90 { return false } // U+10FFFF 超
+                    i += 4
+                } else {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    private static func imageWrapperEntry(forPath path: String,
+                                          in publication: EPUBPublication) -> ReadingOrderItem? {
+        if let index = publication.spineIndexByContainerPath[path] {
+            let entry = publication.readingOrder[index]
+            if entry.resolvedContainerPath == path
+                && requiresImageWrapper(entry.resolvedItem.mediaType) {
+                return entry
+            }
+        }
+        return publication.readingOrder.first {
+            $0.resolvedContainerPath == path && requiresImageWrapper($0.resolvedItem.mediaType)
+        }
+    }
+
+    private static let cspAllowingScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self'"
+    private static let cspDisallowingScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'none'; connect-src 'none'; frame-src 'self'"
 
     static func isImageWrapperURL(_ url: URL) -> Bool {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -387,21 +445,18 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private func reply(to task: any WKURLSchemeTask, url: URL,
                        data: Data, mediaType: String, rangeHeader: String?) {
-        let scriptSource = allowsScripts ? "'self' 'unsafe-inline'" : "'none'"
         // cooViewer-oxr.46 C30: Cache-Control を付けない。非 HTTP スキームの
         // サブリソースへ WebKit が与える無期限鮮度を no-store が打ち消しており、
         // 章送り・census 全項目・サムネイルのたびに同じ CSS/フォントを再 inflate
         // していた。ホスト名は本ごとの UUID なので別の本と取り違えることはなく、
         // データストアは nonPersistent なのでディスクにも残らない。
+        // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
+        // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
+        // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
+        // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
         var headers: [String: String] = [
-            "Content-Security-Policy":
-                "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
-                + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-                // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
-                // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
-                // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
-                // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
-                + "script-src \(scriptSource); connect-src 'none'; frame-src 'self'",
+            "Content-Security-Policy": allowsScripts
+                ? Self.cspAllowingScripts : Self.cspDisallowingScripts,
         ]
         let mediaType = Self.contentType(for: mediaType, data: data)
         headers["Content-Type"] = mediaType
