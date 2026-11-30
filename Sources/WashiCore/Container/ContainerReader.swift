@@ -100,7 +100,18 @@ struct ZipContainerReader: ContainerReader {
 /// 展開済みフォルダのコンテナ(開発時・解凍済み配布物向け)
 struct FolderContainerReader: ContainerReader {
     let rootURL: URL
-    var readStrategy: EPUBReadStrategy = .mappedIfSafe
+    let readStrategy: EPUBReadStrategy
+    /// ルートの実体パスを初期化時に解決して保持し、読み取りごとの symlink 解決を省く。
+    private let resolvedRoot: String
+    private let resolvedRootPrefix: String
+
+    init(rootURL: URL, readStrategy: EPUBReadStrategy = .mappedIfSafe) {
+        self.rootURL = rootURL
+        self.readStrategy = readStrategy
+        let resolved = rootURL.standardizedFileURL.resolvingSymlinksInPath().path
+        self.resolvedRoot = resolved
+        self.resolvedRootPrefix = resolved.hasSuffix("/") ? resolved : resolved + "/"
+    }
 
     var allPaths: [String] {
         let root = rootURL.standardizedFileURL
@@ -109,6 +120,7 @@ struct FolderContainerReader: ContainerReader {
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles]) else { return [] }
         var paths: [String] = []
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         for case let url as URL in enumerator {
             // シンボリックリンクは列挙しない(コンテナ外の実体を「コンテナ内
             // リソース」として晒さない。read 側の実体検証と対)
@@ -117,7 +129,6 @@ struct FolderContainerReader: ContainerReader {
                 values.isSymbolicLink != true, values.isRegularFile == true
             else { continue }
             let full = url.standardizedFileURL.path
-            let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
             if full.hasPrefix(prefix) {
                 // Washi-gc0: read 側で拒否する名前は列挙しない(列挙 = 読み取り可能)。
                 let path = String(full.dropFirst(prefix.count))
@@ -131,12 +142,8 @@ struct FolderContainerReader: ContainerReader {
     /// 逃がしている場合を拒否する(~/.ssh 等をスキームハンドラ経由で
     /// 読ませない)。実体パスを解決してルート配下であることを検証する
     private func isInsideContainer(_ url: URL) -> Bool {
-        let resolvedRoot = rootURL.standardizedFileURL
-            .resolvingSymlinksInPath().path
         let resolved = url.standardizedFileURL.resolvingSymlinksInPath().path
-        return resolved == resolvedRoot
-            || resolved.hasPrefix(resolvedRoot.hasSuffix("/")
-                ? resolvedRoot : resolvedRoot + "/")
+        return resolved == resolvedRoot || resolved.hasPrefix(resolvedRootPrefix)
     }
 
     func exists(_ path: String) -> Bool {
@@ -205,37 +212,68 @@ func optionalContainerData(_ reader: any ContainerReader, at path: String) throw
 
 /// cooViewer-oxr.46 C44: 自炊層に多い梱包ミスを、厳密な解決が外れたときだけ
 /// 救済する包み。ルート接頭辞(フォルダごと圧縮)・大文字小文字違いの一意一致を
-/// 扱う。正しい本では最初の完全一致で抜けるので、経路も費用も変わらない。
+/// 扱う。正しい本では最初の完全一致で抜け、小文字索引も最初の不一致まで作らない。
 struct RescuingContainerReader: ContainerReader {
+    /// 小文字索引を最初の厳密解決の失敗時まで遅延構築する。
+    private final class LazyCaseInsensitiveIndex: @unchecked Sendable {
+        private let lock = NSLock()
+        private let base: any ContainerReader
+        private var cached: [String: String]?
+
+        init(base: any ContainerReader) { self.base = base }
+
+        var table: [String: String] {
+            lock.lock()
+            if let cached { lock.unlock(); return cached }
+            lock.unlock()
+            let built = Self.build(from: base.allPaths)
+            lock.lock()
+            if let existing = cached { lock.unlock(); return existing }
+            cached = built
+            lock.unlock()
+            return built
+        }
+
+        private static func build(from paths: [String]) -> [String: String] {
+            // OPF の href は大文字小文字が食い違うことがある。一意に定まる場合だけ
+            // 救済し、複数候補があるときは曖昧なので手を出さない。
+            var table: [String: String] = [:]
+            table.reserveCapacity(paths.count)
+            var ambiguous: Set<String> = []
+            for path in paths {
+                let key = path.lowercased()
+                if ambiguous.contains(key) { continue }
+                if table.updateValue(path, forKey: key) != nil {
+                    table[key] = nil
+                    ambiguous.insert(key)
+                }
+            }
+            return table
+        }
+    }
+
     let base: any ContainerReader
     /// 全エントリが共有する余分な先頭ディレクトリ("book/" 等。無ければ空)
     let rootPrefix: String
-    /// 小文字化したパス → 実際のパス(一意に定まるものだけ)
-    let caseInsensitiveIndex: [String: String]
+    private let lazyCaseInsensitiveIndex: LazyCaseInsensitiveIndex
+
+    /// 小文字化したパス → 実際のパス(一意に定まるものだけ。初回の救済時に構築)
+    var caseInsensitiveIndex: [String: String] { lazyCaseInsensitiveIndex.table }
 
     init(base: any ContainerReader) {
         self.base = base
-        let paths = base.allPaths
         // フォルダごと ZIP 圧縮すると全エントリが "書名/" の下に入る。
-        // container.xml がその形でだけ見つかるなら、その接頭辞を剥がす。
+        // container.xml がそのまま見つかる通常の本では全一覧の列挙を省く。
         var prefix = ""
-        if !paths.contains("META-INF/container.xml") {
+        if !base.exists("META-INF/container.xml") {
             let marker = "/META-INF/container.xml"
-            let candidates = paths.filter { $0.hasSuffix(marker) }
+            let candidates = base.allPaths.filter { $0.hasSuffix(marker) }
             if candidates.count == 1, let only = candidates.first {
                 prefix = String(only.dropLast(marker.count - 1))
             }
         }
         self.rootPrefix = prefix
-        // OPF の href は大文字小文字が食い違うことがある。一意に定まる場合だけ
-        // 救済し、複数候補があるときは曖昧なので手を出さない。
-        var lowered: [String: [String]] = [:]
-        for path in paths {
-            lowered[path.lowercased(), default: []].append(path)
-        }
-        self.caseInsensitiveIndex = lowered.compactMapValues {
-            $0.count == 1 ? $0[0] : nil
-        }
+        self.lazyCaseInsensitiveIndex = LazyCaseInsensitiveIndex(base: base)
     }
 
     var allPaths: [String] {
@@ -251,9 +289,10 @@ struct RescuingContainerReader: ContainerReader {
         if !rootPrefix.isEmpty, base.exists(rootPrefix + path) {
             return rootPrefix + path
         }
-        if let match = caseInsensitiveIndex[path.lowercased()] { return match }
+        let table = lazyCaseInsensitiveIndex.table
+        if let match = table[path.lowercased()] { return match }
         if !rootPrefix.isEmpty,
-           let match = caseInsensitiveIndex[(rootPrefix + path).lowercased()] {
+           let match = table[(rootPrefix + path).lowercased()] {
             return match
         }
         return nil

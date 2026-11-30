@@ -51,7 +51,7 @@ public final class EPUBPublication: Sendable {
     /// コンテナ内パス → マニフェスト項目(メディアタイプ解決用)
     let manifestByPath: [String: ManifestItem]
     /// cooViewer-oxr.8: 目次解決を呼び出しごとの spine 線形走査にしない。
-    let spineIndexByContainerPath: [String: Int]
+    package let spineIndexByContainerPath: [String: Int]
     /// cooViewer-oxr.8: NCX 補完時は toc と nav 補助一覧の基準文書が異なる。
     let tocBasePath: String
     let indexedTOC: [IndexedTOCEntry]
@@ -165,7 +165,9 @@ public final class EPUBPublication: Sendable {
 
         // 読書順: spine → manifest → コンテナ内パス
         var readingOrder: [ReadingOrderItem] = []
+        readingOrder.reserveCapacity(package.spine.itemRefs.count)
         var manifestByPath: [String: ManifestItem] = [:]
+        manifestByPath.reserveCapacity(package.manifest.count)
         for item in package.manifest {
             if let path = ContainerPath.resolve(base: packagePath, href: item.href) {
                 manifestByPath[path] = item
@@ -194,14 +196,24 @@ public final class EPUBPublication: Sendable {
         self.manifestByPath = manifestByPath
 
         var spineIndexByContainerPath: [String: Int] = [:]
+        spineIndexByContainerPath.reserveCapacity(readingOrder.count)
         for entry in readingOrder {
+            if spineIndexByContainerPath[entry.containerPath] == nil {
+                spineIndexByContainerPath[entry.containerPath] = entry.spineIndex
+            }
+            if entry.resolvedContainerPath != entry.containerPath,
+               spineIndexByContainerPath[entry.resolvedContainerPath] == nil {
+                spineIndexByContainerPath[entry.resolvedContainerPath] = entry.spineIndex
+            }
+            // fallback 宣言を持たない通常の項目では連鎖配列・Set を確保しない。
+            guard entry.item.fallback != nil else { continue }
             // 描画可能な宣言項目でも、代替文書を指す目次・内部リンクを同じ
             // spine へ対応付ける。連鎖が重なる場合は従来の文書順の先勝ちを守る。
-            let fallbackPaths = Self.fallbackChain(for: entry.item, package: package)
-                .compactMap { ContainerPath.resolve(base: packagePath, href: $0.href) }
-            for path in [entry.containerPath, entry.resolvedContainerPath] + fallbackPaths
-            where spineIndexByContainerPath[path] == nil {
-                spineIndexByContainerPath[path] = entry.spineIndex
+            for fallbackItem in Self.fallbackChain(for: entry.item, package: package) {
+                if let path = ContainerPath.resolve(base: packagePath, href: fallbackItem.href),
+                   spineIndexByContainerPath[path] == nil {
+                    spineIndexByContainerPath[path] = entry.spineIndex
+                }
             }
         }
         self.spineIndexByContainerPath = spineIndexByContainerPath

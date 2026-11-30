@@ -48,16 +48,20 @@ extension XMLElement {
     static func shouldSkipReadableTextElement(_ element: XMLElement) -> Bool {
         guard let name = element.localName?.lowercased() else { return false }
         if alwaysSkippedReadableTextElementNames.contains(name) { return true }
+        let isSVGTarget = svgSkippedReadableTextElementNames.contains(name)
+        let isMathMLTarget = mathMLSkippedReadableTextElementNames.contains(name)
+        // 大半の要素(p/span/a/ruby 等)は候補名ではないため、祖先走査を省く。
+        guard isSVGTarget || isMathMLTarget else { return false }
         var ancestor: XMLNode? = element
         while let node = ancestor {
             if let candidate = node as? XMLElement {
                 let ancestorName = candidate.localName?.lowercased()
-                if svgSkippedReadableTextElementNames.contains(name),
+                if isSVGTarget,
                    candidate.uri == XMLNamespace.svg || ancestorName == "svg"
                 {
                     return true
                 }
-                if mathMLSkippedReadableTextElementNames.contains(name),
+                if isMathMLTarget,
                    candidate.uri == XMLNamespace.mathML
                     || ancestorName == "math"
                 {
@@ -67,6 +71,14 @@ extension XMLElement {
             ancestor = node.parent
         }
         return false
+    }
+
+    static func shouldSkipReadableTextElement(
+        normalizedName name: String, insideSVG: Bool, insideMathML: Bool
+    ) -> Bool {
+        alwaysSkippedReadableTextElementNames.contains(name)
+            || (insideSVG && svgSkippedReadableTextElementNames.contains(name))
+            || (insideMathML && mathMLSkippedReadableTextElementNames.contains(name))
     }
 
     private static let alwaysSkippedReadableTextElementNames: Set<String> = [
@@ -196,6 +208,10 @@ extension XMLElement {
         return result
     }
 
+    private static let displayNoneRegex = try! NSRegularExpression(
+        pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
+        options: [.caseInsensitive])
+
     // cooViewer-oxr.6/7: 画像ページ判定専用。非本文の要素と非表示の代替文を
     // 除く。Core では外部 CSS は評価しない。
     var normalizedVisibleText: String {
@@ -209,8 +225,8 @@ extension XMLElement {
             }
             // cooViewer-oxr.6: インラインの display:none も WebKit 側と揃える。
             if let style = element.attr("style"),
-               style.range(of: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
-                           options: [.regularExpression, .caseInsensitive]) != nil {
+               Self.displayNoneRegex.firstMatch(
+                   in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil {
                 return ""
             }
             return (element.children ?? []).map { node in

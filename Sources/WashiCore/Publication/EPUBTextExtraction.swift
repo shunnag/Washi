@@ -84,9 +84,14 @@ extension EPUBPublication {
     // MARK: - 実装
 
     /// cooViewer-oxr.89/92: 要素配下のテキストを不可視要素と改行境界を
-    /// 尊重しつつ連結する。
+    /// 尊重しつつ連結する。SVG / MathML 文脈を下向きに引き継ぎ、要素ごとの祖先走査を避ける。
     private static func appendPlainText(of element: XMLElement,
-                                        into text: inout String) {
+                                        into text: inout String,
+                                        insideSVG: Bool = false,
+                                        insideMathML: Bool = false) {
+        let selfName = element.localName?.lowercased()
+        let isSVG = insideSVG || element.uri == XMLNamespace.svg || selfName == "svg"
+        let isMathML = insideMathML || element.uri == XMLNamespace.mathML || selfName == "math"
         for node in element.children ?? [] {
             switch node.kind {
             case .text:
@@ -94,18 +99,22 @@ extension EPUBPublication {
             case .element:
                 guard let child = node as? XMLElement,
                       let name = child.localName else { continue }
-                if XMLElement.shouldSkipReadableTextElement(child) { continue }
+                let normalizedName = name.lowercased()
+                let childSVG = isSVG || child.uri == XMLNamespace.svg || normalizedName == "svg"
+                let childMathML = isMathML || child.uri == XMLNamespace.mathML || normalizedName == "math"
+                if XMLElement.shouldSkipReadableTextElement(
+                    normalizedName: normalizedName,
+                    insideSVG: childSVG, insideMathML: childMathML) { continue }
                 // 改行の有無は UTF-16/UTF-8 のコード単位で見る(cooViewer-0ig):
                 // Character の hasSuffix("\n") は末尾が "\r\n"(1 書記素)のとき偽になり、
                 // JS 側の UTF-16 単位の地図と改行数がずれる
-                let normalizedName = name.lowercased()
-                if plainTextBreakingElementNames.contains(normalizedName),
-                   text.utf8.last != UInt8(ascii: "\n") {
+                let isBreaking = plainTextBreakingElementNames.contains(normalizedName)
+                if isBreaking, text.utf8.last != UInt8(ascii: "\n") {
                     text += "\n"
                 }
-                appendPlainText(of: child, into: &text)
-                if plainTextBreakingElementNames.contains(normalizedName),
-                   text.utf8.last != UInt8(ascii: "\n") {
+                appendPlainText(of: child, into: &text,
+                                insideSVG: childSVG, insideMathML: childMathML)
+                if isBreaking, text.utf8.last != UInt8(ascii: "\n") {
                     text += "\n"
                 }
             default:
@@ -115,25 +124,80 @@ extension EPUBPublication {
     }
 
     /// 連続する空白を 1 つに畳み、行頭行末の空白を除く(改行は段落境界として
-    /// 残すが、3 つ以上連続する改行は 2 つへ丸める)
+    /// 残すが、3 つ以上連続する改行は 2 つへ丸める)。
+    /// CharacterSet.whitespaces(TAB + Unicode Zs) と "\n" 分割・前後トリムを
+    /// 単一走査で行い、行配列・語配列の中間確保を省く。
     static func collapsingWhitespace(_ text: String) -> String {
-        var lines: [String] = []
-        // コード単位の "\n" で分割する(Character の split は "\r\n" を割らない。cooViewer-0ig)
-        for rawLine in text.components(separatedBy: "\n") {
-            let collapsed = rawLine
-                .components(separatedBy: .whitespaces)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-            lines.append(collapsed)
+        var result = ""
+        result.reserveCapacity(text.utf8.count)
+        var emittedLines = 0
+        var lastLineWasEmpty = false
+        var lineHasText = false
+        var pendingSpace = false
+
+        func finishLine() {
+            if lineHasText {
+                emittedLines += 1
+                lastLineWasEmpty = false
+            } else if !lastLineWasEmpty {
+                if emittedLines > 0 { result.append("\n") }
+                emittedLines += 1
+                lastLineWasEmpty = true
+            }
+            lineHasText = false
+            pendingSpace = false
         }
-        // 空行の連続を 1 つへ
-        var result: [String] = []
-        for line in lines {
-            if line.isEmpty, result.last?.isEmpty == true { continue }
-            result.append(line)
+
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if v == 0x000A {
+                finishLine()
+                continue
+            }
+            if isHorizontalWhitespace(v) {
+                if lineHasText { pendingSpace = true }
+                continue
+            }
+            if !lineHasText {
+                if emittedLines > 0 { result.append("\n") }
+                lineHasText = true
+            } else if pendingSpace {
+                result.append(" ")
+                pendingSpace = false
+            }
+            result.unicodeScalars.append(scalar)
         }
-        return result.joined(separator: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        finishLine()
+        return trimWhitespacesAndNewlines(result)
+    }
+
+    /// Foundation の CharacterSet.whitespaces(U+0009 + Unicode Zs)と一致する判定。
+    @inline(__always)
+    private static func isHorizontalWhitespace(_ v: UInt32) -> Bool {
+        v == 0x0020 || v == 0x0009 || v == 0x00A0
+            || v == 0x1680 || (v >= 0x2000 && v <= 0x200A)
+            || v == 0x202F || v == 0x205F || v == 0x3000
+    }
+
+    /// Foundation の CharacterSet.whitespacesAndNewlines と一致する前後トリム。
+    private static func trimWhitespacesAndNewlines(_ s: String) -> String {
+        @inline(__always)
+        func isTrim(_ v: UInt32) -> Bool {
+            isHorizontalWhitespace(v) || (v >= 0x000A && v <= 0x000D)
+                || v == 0x0085 || v == 0x2028 || v == 0x2029
+        }
+        let scalars = s.unicodeScalars
+        var start = scalars.startIndex
+        while start < scalars.endIndex, isTrim(scalars[start].value) {
+            start = scalars.index(after: start)
+        }
+        var end = scalars.endIndex
+        while end > start {
+            let prev = scalars.index(before: end)
+            if isTrim(scalars[prev].value) { end = prev } else { break }
+        }
+        if start == scalars.startIndex && end == scalars.endIndex { return s }
+        return String(scalars[start..<end])
     }
 
     // cooViewer-oxr.10: 再帰ごとの Set 再構築を避ける。

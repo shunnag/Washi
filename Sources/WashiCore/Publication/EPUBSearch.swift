@@ -197,10 +197,41 @@ extension EPUBPublication {
     /// ものだけ。稀な合字は 1:1 を保つためそのまま)。他の文字は素通しなので、
     /// 通常のテキストでは畳み結果=原文(既存挙動は不変)で高速
     private static func foldForSearch(_ c: Character) -> Character {
-        guard c.unicodeScalars.contains(where: { (0xFF00...0xFFEF).contains($0.value) })
-        else { return c }
+        let scalars = c.unicodeScalars
+        var iterator = scalars.makeIterator()
+        guard let first = iterator.next() else { return c }
+        let second = iterator.next()
+        // 単一スカラーの全角 ASCII(U+FF01–FF5E)は NFKC と 1:1 対応し、
+        // NSString ブリッジと ICU 正規化を省ける。
+        if second == nil {
+            let v = first.value
+            if v >= 0xFF01 && v <= 0xFF5E {
+                return Character(Unicode.Scalar(v - 0xFEE0)!)
+            }
+            guard v >= 0xFF00 && v <= 0xFFEF else { return c }
+        } else {
+            guard scalars.contains(where: { (0xFF00...0xFFEF).contains($0.value) })
+            else { return c }
+        }
         let n = String(c).precomposedStringWithCompatibilityMapping
         return n.count == 1 ? n.first! : c
+    }
+
+    /// UTF-8 内に U+FF00–FFEF(0xEF 0xBC..0xBF)が含まれるかを高速判定する。
+    private static func containsHalfwidthOrFullwidthForm(_ text: String) -> Bool {
+        let utf8 = text.utf8
+        var i = utf8.startIndex
+        while i < utf8.endIndex {
+            if utf8[i] == 0xEF {
+                let next = utf8.index(after: i)
+                if next < utf8.endIndex {
+                    let b1 = utf8[next]
+                    if b1 >= 0xBC && b1 <= 0xBF { return true }
+                }
+            }
+            i = utf8.index(after: i)
+        }
+        return false
     }
 
     /// cooViewer-oxr.11: query の出現位置を全て返す。比較指定に応じて大小・
@@ -210,24 +241,34 @@ extension EPUBPublication {
                                 spineIndex: Int,
                                 options searchOptions: EPUBSearchOptions,
                                 snippetRadius: Int) -> [EPUBSearchHit] {
-        guard !Task.isCancelled, text.count <= Self.maximumSearchTextLength else { return [] }
-        let widthSensitive = searchOptions.contains(.widthSensitive)
-        // 全角/半角形の UTF-8 は必ず 0xEF で始まる。不在なら畳み込みと配列化を省く。
-        let foldedChars: [Character]?
-        if !widthSensitive && text.utf8.contains(0xEF) {
-            // 長い単一章でも、取消後に全体を畳み込み続けない。
-            var processed = 0
-            do {
-                foldedChars = try text.map { character in
-                    if processed.isMultiple(of: 1024) { try Task.checkCancellation() }
-                    processed += 1
-                    return Self.foldForSearch(character)
-                }
-            } catch { return [] }
-        } else {
-            foldedChars = nil
+        guard !Task.isCancelled else { return [] }
+        // UTF-8 バイト数が上限以下なら文字数も必ず上限以下(O(N) 書記素数えを省く)。
+        if text.utf8.count > Self.maximumSearchTextLength {
+            guard text.count <= Self.maximumSearchTextLength else { return [] }
         }
-        let foldedText = foldedChars.map { String($0) } ?? text
+        let widthSensitive = searchOptions.contains(.widthSensitive)
+        // U+FF00–FFEF が無い章では畳み込みを完全に省き、有る章でも中間 [Character] を
+        // 作らず String へ直接書き出してヒット無しの章のメモリ確保を最小化する。
+        let foldedText: String
+        let didFold: Bool
+        if !widthSensitive && Self.containsHalfwidthOrFullwidthForm(text) {
+            var built = ""
+            built.reserveCapacity(text.utf8.count)
+            var processed = 0
+            var changed = false
+            for character in text {
+                if processed.isMultiple(of: 1024), Task.isCancelled { return [] }
+                processed += 1
+                let folded = Self.foldForSearch(character)
+                if folded != character { changed = true }
+                built.append(folded)
+            }
+            foldedText = changed ? built : text
+            didFold = changed
+        } else {
+            foldedText = text
+            didFold = false
+        }
         let foldedNeedle = widthSensitive
             ? needle : String(needle.map(Self.foldForSearch))
         guard !foldedNeedle.isEmpty else { return [] }
@@ -252,20 +293,17 @@ extension EPUBPublication {
         // 半角ハングル等は連結後に書記素が結合するため、文字数では対応を保てない。
         var utf16Offsets: [Int] = [0]
         utf16Offsets.reserveCapacity(chars.count + 1)
+        var foldedUTF16Offsets: [Int] = didFold ? [0] : []
+        if didFold { foldedUTF16Offsets.reserveCapacity(chars.count + 1) }
         for character in chars {
             if utf16Offsets.count.isMultiple(of: 1024), Task.isCancelled { return [] }
             utf16Offsets.append(utf16Offsets.last! + character.utf16.count)
-        }
-        let foldedUTF16Offsets: [Int]
-        if let foldedChars {
-            var offsets: [Int] = [0]
-            offsets.reserveCapacity(foldedChars.count + 1)
-            for character in foldedChars {
-                if offsets.count.isMultiple(of: 1024), Task.isCancelled { return [] }
-                offsets.append(offsets.last! + character.utf16.count)
+            if didFold {
+                let folded = Self.foldForSearch(character)
+                foldedUTF16Offsets.append(foldedUTF16Offsets.last! + folded.utf16.count)
             }
-            foldedUTF16Offsets = offsets
-        } else {
+        }
+        if !didFold {
             foldedUTF16Offsets = utf16Offsets
         }
         var hits: [EPUBSearchHit] = []

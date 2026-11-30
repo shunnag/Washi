@@ -76,18 +76,37 @@ public enum ContainerPath {
     /// は Cf(ZWNJ・ZWJ・ソフトハイフン等)も含み、ペルシア語・インド系文字・絵文字の
     /// 正当なファイル名まで読めなくなる。
     static func isSafeContainerPath(_ path: String) -> Bool {
-        guard !path.isEmpty, !path.hasPrefix("/"),
-              !path.unicodeScalars.contains(where: isControlCharacter)
-        else { return false }
-        let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        return !components.isEmpty && components.allSatisfy {
-            !$0.isEmpty && $0 != "." && $0 != ".."
+        let utf8 = path.utf8
+        guard !utf8.isEmpty, utf8.first != UInt8(ascii: "/") else { return false }
+        var segmentLength = 0
+        var dotCount = 0
+        var sawC2 = false
+        for byte in utf8 {
+            if byte < 0x20 || byte == 0x7F { return false }
+            if sawC2 {
+                if byte >= 0x80 && byte <= 0x9F { return false }
+                sawC2 = false
+            } else if byte == 0xC2 {
+                sawC2 = true
+            }
+            if byte == UInt8(ascii: "/") {
+                if segmentLength == 0 || (dotCount == segmentLength && segmentLength <= 2) {
+                    return false
+                }
+                segmentLength = 0
+                dotCount = 0
+            } else {
+                segmentLength += 1
+                if byte == UInt8(ascii: ".") { dotCount += 1 }
+            }
         }
+        return segmentLength > 0 && !(dotCount == segmentLength && segmentLength <= 2)
     }
 
     /// Unicode の一般カテゴリ Cc(C0・DEL・C1)の制御文字か。
     static func isControlCharacter(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.properties.generalCategory == .control
+        let v = scalar.value
+        return v <= 0x1F || (v >= 0x7F && v <= 0x9F)
     }
 
     static func directory(of path: String) -> String {
@@ -97,6 +116,9 @@ public enum ContainerPath {
 
     /// "a/./b/../c" → "a/c"。
     private static func collapse(_ path: String) -> String? {
+        // 通常の正規パスは先頭・末尾の "/"、空成分、"." / ".." を含まないため
+        // 分割と結合を行わずそのまま返す。
+        if isAlreadyCollapsed(path) { return path }
         var stack: [Substring] = []
         for component in path.split(separator: "/") {
             switch component {
@@ -111,5 +133,25 @@ public enum ContainerPath {
             }
         }
         return stack.joined(separator: "/")
+    }
+
+    private static func isAlreadyCollapsed(_ path: String) -> Bool {
+        let utf8 = path.utf8
+        guard !utf8.isEmpty else { return true }
+        var segmentLength = 0
+        var dotCount = 0
+        for byte in utf8 {
+            if byte == UInt8(ascii: "/") {
+                if segmentLength == 0 || (dotCount == segmentLength && segmentLength <= 2) {
+                    return false
+                }
+                segmentLength = 0
+                dotCount = 0
+            } else {
+                segmentLength += 1
+                if byte == UInt8(ascii: ".") { dotCount += 1 }
+            }
+        }
+        return segmentLength > 0 && !(dotCount == segmentLength && segmentLength <= 2)
     }
 }

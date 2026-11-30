@@ -203,14 +203,24 @@ extension EPUBPublication {
     package func declaredResourceSize(at path: String) -> UInt64? {
         guard let reader = container.reader as? RescuingContainerReader,
               let zip = reader.base as? ZipContainerReader else { return nil }
-        let candidates: [String?] = [
-            path, reader.rootPrefix + path,
-            reader.caseInsensitiveIndex[path.lowercased()],
-            reader.caseInsensitiveIndex[(reader.rootPrefix + path).lowercased()]
-        ]
-        for candidate in candidates.compactMap({ $0 }) {
-            if let entry = zip.entryName(for: candidate),
-               let info = zip.archive.info(for: entry) { return info.uncompressedSize }
+        func size(for candidate: String) -> UInt64? {
+            guard let entry = zip.entryName(for: candidate),
+                  let info = zip.archive.info(for: entry) else { return nil }
+            return info.uncompressedSize
+        }
+        // 完全一致を先に試し、通常の本では遅延構築の小文字索引を起こさない。
+        if let found = size(for: path) { return found }
+        if !reader.rootPrefix.isEmpty, let found = size(for: reader.rootPrefix + path) {
+            return found
+        }
+        let index = reader.caseInsensitiveIndex
+        if let match = index[path.lowercased()], let found = size(for: match) {
+            return found
+        }
+        if !reader.rootPrefix.isEmpty,
+           let match = index[(reader.rootPrefix + path).lowercased()],
+           let found = size(for: match) {
+            return found
         }
         return nil
     }

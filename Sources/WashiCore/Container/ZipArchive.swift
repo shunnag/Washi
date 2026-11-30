@@ -151,28 +151,33 @@ public final class ZipArchive: Sendable {
                 maxEntrySize: Int = ZipArchive.defaultMaxEntrySize) throws {
         self.data = data
         self.maxEntrySize = maxEntrySize
-        let reader = ByteReader(data: data)
-        let eocd = try Self.locateEndOfCentralDirectory(reader)
-        // 偽装 zip64 対策: 中央ディレクトリエントリは最低 46 バイトなので、
-        // ファイルサイズから見て不可能な件数は不正(巨大 reserveCapacity で
-        // 落とされない)
-        guard eocd.entryCount <= UInt64(reader.count / 46) else {
-            throw ZipError.truncated("entry count")
-        }
-        var entries: [ZipEntryInfo] = []
-        entries.reserveCapacity(Int(eocd.entryCount))
-        var index: [String: Int] = [:]
-        var offset = eocd.centralDirectoryOffset
-        for _ in 0..<eocd.entryCount {
-            let (entry, next) = try Self.parseCentralDirectoryEntry(reader, at: offset)
-            // 同名エントリは読む実装によって内容が変わるため、安全側で
-            // 曖昧なアーカイブ全体を拒否する。
-            guard index[entry.name] == nil else {
-                throw ZipError.truncated("duplicate entry: \(entry.name)")
+        let (entries, index) = try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> ([ZipEntryInfo], [String: Int]) in
+            let reader = ByteView(bytes: raw)
+            let eocd = try Self.locateEndOfCentralDirectory(reader)
+            // 偽装 zip64 対策: 中央ディレクトリエントリは最低 46 バイトなので、
+            // ファイルサイズから見て不可能な件数は不正(巨大 reserveCapacity で
+            // 落とされない)
+            guard eocd.entryCount <= UInt64(reader.count / 46) else {
+                throw ZipError.truncated("entry count")
             }
-            index[entry.name] = entries.count
-            entries.append(entry)
-            offset = next
+            let expectedCount = Int(eocd.entryCount)
+            var entries: [ZipEntryInfo] = []
+            entries.reserveCapacity(expectedCount)
+            var index: [String: Int] = [:]
+            index.reserveCapacity(expectedCount)
+            var offset = eocd.centralDirectoryOffset
+            for _ in 0..<eocd.entryCount {
+                let (entry, next) = try Self.parseCentralDirectoryEntry(reader, at: offset)
+                // 同名エントリは読む実装によって内容が変わるため、安全側で
+                // 曖昧なアーカイブ全体を拒否する。
+                guard index[entry.name] == nil else {
+                    throw ZipError.truncated("duplicate entry: \(entry.name)")
+                }
+                index[entry.name] = entries.count
+                entries.append(entry)
+                offset = next
+            }
+            return (entries, index)
         }
         self.entries = entries
         self.index = index
@@ -202,49 +207,61 @@ public final class ZipArchive: Sendable {
         // ローカルヘッダの名前長/拡張長は中央ディレクトリと異なることがあるため
         // 必ずローカルヘッダを読み直してデータ開始位置を求める。
         // 偽装 zip64 の巨大値は Int 変換・加算でトラップさせず不正として弾く
-        let reader = ByteReader(data: data)
-        guard let lho = Int(exactly: info.localHeaderOffset),
-              let compressedSize = Int(exactly: info.compressedSize),
-              let uncompressedSize = Int(exactly: info.uncompressedSize),
-              lho <= reader.count, compressedSize <= reader.count else {
-            throw ZipError.truncated("entry sizes: \(name)")
-        }
-        // 宣言サイズの絶対上限。比率検査(deflate 1032:1)だけでは
-        // ゼロ埋め等の正規高圧縮データで巨大確保を強制できる
-        guard uncompressedSize <= maxEntrySize else {
-            throw ZipError.entryTooLarge(name, declaredSize: info.uncompressedSize)
-        }
-        guard try reader.u32(at: lho) == 0x0403_4B50 else {
-            throw ZipError.truncated("local header: \(name)")
-        }
-        let nameLength = Int(try reader.u16(at: lho + 26))
-        let extraLength = Int(try reader.u16(at: lho + 28))
-        let dataStart = lho + 30 + nameLength + extraLength
-        let compressed = try reader.slice(at: dataStart, count: compressedSize)
+        return try data.withUnsafeBytes { (rawArchive: UnsafeRawBufferPointer) -> Data in
+            let reader = ByteView(bytes: rawArchive)
+            guard let lho = Int(exactly: info.localHeaderOffset),
+                  let compressedSize = Int(exactly: info.compressedSize),
+                  let uncompressedSize = Int(exactly: info.uncompressedSize),
+                  lho <= reader.count, compressedSize <= reader.count else {
+                throw ZipError.truncated("entry sizes: \(name)")
+            }
+            // 宣言サイズの絶対上限。比率検査(deflate 1032:1)だけでは
+            // ゼロ埋め等の正規高圧縮データで巨大確保を強制できる
+            guard uncompressedSize <= maxEntrySize else {
+                throw ZipError.entryTooLarge(name, declaredSize: info.uncompressedSize)
+            }
+            guard try reader.u32(at: lho) == 0x0403_4B50 else {
+                throw ZipError.truncated("local header: \(name)")
+            }
+            let nameLength = Int(try reader.u16(at: lho + 26))
+            let extraLength = Int(try reader.u16(at: lho + 28))
+            let dataStart = lho + 30 + nameLength + extraLength
+            guard dataStart >= 0, compressedSize >= 0,
+                  dataStart <= reader.count - compressedSize else {
+                throw ZipError.truncated("slice")
+            }
 
-        let raw: Data
-        switch info.method {
-        case 0:
-            guard compressedSize == uncompressedSize else {
-                throw ZipError.corruptEntry(name)
+            switch info.method {
+            case 0:
+                guard compressedSize == uncompressedSize else {
+                    throw ZipError.corruptEntry(name)
+                }
+                let raw = reader.copyData(at: dataStart, count: compressedSize)
+                guard CRC32.checksum(raw) == info.crc32 else {
+                    throw ZipError.corruptEntry(name)
+                }
+                return raw
+            case 8:
+                // zip 爆弾対策: deflate の理論最大圧縮率は 1032:1。それを超える
+                // 宣言サイズは不正(攻撃者制御の中央ディレクトリ値で巨大確保しない。
+                // compressedSize はファイルサイズ以下を検証済みなので乗算は溢れない)
+                guard uncompressedSize <= compressedSize * 1032 + 1024 else {
+                    throw ZipError.corruptEntry(name)
+                }
+                // 圧縮スライスを複製せずアーカイブ領域から直接展開し、出力窓ごとに
+                // CRC-32 も並列走査なしで同時に計算する。
+                let slice = UnsafeRawBufferPointer(
+                    rebasing: rawArchive[dataStart..<(dataStart + compressedSize)])
+                let (raw, crc) = try Self.inflate(
+                    slice, uncompressedSize: uncompressedSize, entryName: name)
+                guard crc == info.crc32 else {
+                    throw ZipError.corruptEntry(name)
+                }
+                return raw
+            default:
+                throw ZipError.unsupportedCompressionMethod(info.method, entry: name)
             }
-            raw = compressed
-        case 8:
-            // zip 爆弾対策: deflate の理論最大圧縮率は 1032:1。それを超える
-            // 宣言サイズは不正(攻撃者制御の中央ディレクトリ値で巨大確保しない。
-            // compressedSize はファイルサイズ以下を検証済みなので乗算は溢れない)
-            guard uncompressedSize <= compressedSize * 1032 + 1024 else {
-                throw ZipError.corruptEntry(name)
-            }
-            raw = try Self.inflate(compressed, uncompressedSize: uncompressedSize,
-                                   entryName: name)
-        default:
-            throw ZipError.unsupportedCompressionMethod(info.method, entry: name)
         }
-        guard CRC32.checksum(raw) == info.crc32 else {
-            throw ZipError.corruptEntry(name)
-        }
-        return raw
     }
 
     // MARK: - 中央ディレクトリの解析
@@ -255,7 +272,7 @@ public final class ZipArchive: Sendable {
     }
 
     private static func locateEndOfCentralDirectory(
-        _ reader: ByteReader) throws -> EndOfCentralDirectory {
+        _ reader: ByteView) throws -> EndOfCentralDirectory {
         // EOCD(22 バイト固定 + コメント最大 65535)を末尾から後方走査
         let minEOCD = 22
         guard reader.count >= minEOCD else { throw ZipError.notAZipFile }
@@ -331,7 +348,7 @@ public final class ZipArchive: Sendable {
     }
 
     private static func parseCentralDirectoryEntry(
-        _ reader: ByteReader, at offset: Int) throws -> (ZipEntryInfo, next: Int) {
+        _ reader: ByteView, at offset: Int) throws -> (ZipEntryInfo, next: Int) {
         guard try reader.u32(at: offset) == 0x0201_4B50 else {
             throw ZipError.truncated("central directory entry")
         }
@@ -426,113 +443,137 @@ public final class ZipArchive: Sendable {
     /// raw deflate を終端まで検証し、出力が宣言サイズと完全に一致することを要求する。
     /// 余分な出力は 1 バイトの余裕で検出し、未終端も拒否する。最初は最大 4 MiB だけ
     /// 確保し、実際の出力に応じて宣言サイズ + 1 まで幾何級数的に拡張する。
-    /// 最終バッファへ最大 64 KiB ずつ直接書き込み、その間に取消しを確認する。
-    /// 従来の Compression 実装と同じく、終端後の未消費の圧縮バイトは検査しない。
-    private static func inflate(_ compressed: Data, uncompressedSize: Int,
-                                entryName: String) throws -> Data {
-        try compressed.withUnsafeBytes { (rawSource: UnsafeRawBufferPointer) -> Data in
-            guard !compressed.isEmpty,
-                  let source = rawSource.bindMemory(to: UInt8.self).baseAddress else {
-                throw ZipError.corruptEntry(entryName)
+    /// 最終バッファへ最大 64 KiB ずつ直接書き込み、その間に取消し確認と CRC-32 を
+    /// 同時に進める。未初期化領域が外へ漏れないよう、終端で厳密な長さだけが
+    /// 確定した後にのみ Data へ所有権を移す。
+    private static func inflate(_ rawSource: UnsafeRawBufferPointer,
+                                uncompressedSize: Int,
+                                entryName: String) throws -> (Data, UInt32) {
+        guard !rawSource.isEmpty,
+              let source = rawSource.bindMemory(to: UInt8.self).baseAddress else {
+            throw ZipError.corruptEntry(entryName)
+        }
+        let (outputLimit, overflow) = uncompressedSize.addingReportingOverflow(1)
+        guard !overflow else { throw ZipError.corruptEntry(entryName) }
+        var stream = z_stream()
+        guard inflateInit2_(&stream, -15, ZLIB_VERSION,
+                            Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+            throw ZipError.corruptEntry(entryName)
+        }
+        defer { inflateEnd(&stream) }
+        // 空のエントリにも 1 バイトを渡し、偽装された出力を検出する。
+        var capacity = min(max(uncompressedSize, 1), 4 << 20)
+        guard var buffer = malloc(capacity) else {
+            throw ZipError.corruptEntry(entryName)
+        }
+        var transferred = false
+        defer { if !transferred { free(buffer) } }
+        var outputCount = 0
+        var inputOffset = 0
+        var crc = zlib.crc32(0, nil, 0)
+        while true {
+            // Washi-1mg: 出力窓の間で取消しを確認し、破損エラーへ変換せず伝える。
+            if Task.isCancelled { throw CancellationError() }
+            if outputCount == capacity {
+                // 加算も倍増も宣言サイズ + 1 を超えないようにする。
+                let nextCapacity = capacity + min(capacity, outputLimit - capacity)
+                guard let grown = realloc(buffer, nextCapacity) else {
+                    throw ZipError.corruptEntry(entryName)
+                }
+                buffer = grown
+                capacity = nextCapacity
             }
-            let (outputLimit, overflow) = uncompressedSize.addingReportingOverflow(1)
-            guard !overflow else { throw ZipError.corruptEntry(entryName) }
-            var stream = z_stream()
-            guard inflateInit2_(&stream, -15, ZLIB_VERSION,
-                                Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
-                throw ZipError.corruptEntry(entryName)
+            if stream.avail_in == 0, inputOffset < rawSource.count {
+                let count = min(rawSource.count - inputOffset, Int(UInt32.max))
+                stream.next_in = UnsafeMutablePointer(mutating: source.advanced(by: inputOffset))
+                stream.avail_in = uInt(count)
+                inputOffset += count
             }
-            defer { inflateEnd(&stream) }
-            // 空のエントリにも 1 バイトを渡し、偽装された出力を検出する。
-            var result = Data(count: min(max(uncompressedSize, 1), 4 << 20))
-            var outputCount = 0
-            var inputOffset = 0
-            while true {
-                // Washi-1mg: 出力窓の間で取消しを確認し、破損エラーへ変換せず伝える。
-                if Task.isCancelled { throw CancellationError() }
-                if outputCount == result.count {
-                    // 加算も倍増も宣言サイズ + 1 を超えないようにする。
-                    result.count += min(result.count, outputLimit - result.count)
-                }
-                if stream.avail_in == 0, inputOffset < rawSource.count {
-                    let count = min(rawSource.count - inputOffset, Int(UInt32.max))
-                    stream.next_in = UnsafeMutablePointer(mutating: source.advanced(by: inputOffset))
-                    stream.avail_in = uInt(count)
-                    inputOffset += count
-                }
-                let previousInputSize = stream.avail_in
-                let windowSize = min(result.count - outputCount, 64 * 1024)
-                let status = result.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
-                    stream.next_out = destination.bindMemory(to: UInt8.self).baseAddress!
-                        .advanced(by: outputCount)
-                    stream.avail_out = uInt(windowSize)
-                    defer { stream.next_out = nil }
-                    return zlib.inflate(&stream, Z_NO_FLUSH)
-                }
-                let produced = windowSize - Int(stream.avail_out)
+            let previousInputSize = stream.avail_in
+            let windowSize = min(capacity - outputCount, 64 * 1024)
+            let outPtr = buffer.assumingMemoryBound(to: UInt8.self).advanced(by: outputCount)
+            stream.next_out = outPtr
+            stream.avail_out = uInt(windowSize)
+            let status = zlib.inflate(&stream, Z_NO_FLUSH)
+            stream.next_out = nil
+            let produced = windowSize - Int(stream.avail_out)
+            if produced > 0 {
+                crc = zlib.crc32(crc, outPtr, uInt(produced))
                 outputCount += produced
-                guard outputCount <= uncompressedSize else {
-                    throw ZipError.corruptEntry(entryName)
-                }
-                if status == Z_STREAM_END {
-                    guard outputCount == uncompressedSize else {
-                        throw ZipError.corruptEntry(entryName)
-                    }
-                    result.count = outputCount
-                    return result
-                }
-                // Z_BUF_ERROR も進捗がなければ拒否する。他のエラーもすべて破損扱いにする。
-                guard status == Z_OK || status == Z_BUF_ERROR,
-                      produced > 0 || stream.avail_in < previousInputSize else {
-                    throw ZipError.corruptEntry(entryName)
-                }
-                inflationChunkObserver?(outputCount)
             }
+            guard outputCount <= uncompressedSize else {
+                throw ZipError.corruptEntry(entryName)
+            }
+            if status == Z_STREAM_END {
+                guard outputCount == uncompressedSize else {
+                    throw ZipError.corruptEntry(entryName)
+                }
+                if outputCount == 0 {
+                    return (Data(), UInt32(crc))
+                }
+                // 超過予約分がある場合は実サイズに縮めてから所有権を Data へ渡す。
+                if capacity > outputCount, let shrunk = realloc(buffer, outputCount) {
+                    buffer = shrunk
+                }
+                transferred = true
+                return (Data(bytesNoCopy: buffer, count: outputCount, deallocator: .free),
+                        UInt32(crc))
+            }
+            // Z_BUF_ERROR も進捗がなければ拒否する。他のエラーもすべて破損扱いにする。
+            guard status == Z_OK || status == Z_BUF_ERROR,
+                  produced > 0 || stream.avail_in < previousInputSize else {
+                throw ZipError.corruptEntry(entryName)
+            }
+            inflationChunkObserver?(outputCount)
         }
     }
 }
 
-/// リトルエンディアン固定の境界チェック付きバイト読み取り
-struct ByteReader {
-    let data: Data
-    var count: Int { data.count }
-
-    private func byte(at offset: Int) -> UInt8 {
-        data[data.startIndex + offset]
-    }
+/// リトルエンディアン固定の境界チェック付きバイト読み取り(生バッファ直接参照)。
+struct ByteView {
+    let bytes: UnsafeRawBufferPointer
+    var count: Int { bytes.count }
 
     func u8(at offset: Int) throws -> UInt8 {
         guard offset >= 0, offset + 1 <= count else { throw ZipError.truncated("u8") }
-        return byte(at: offset)
+        return bytes[offset]
     }
 
     func u16(at offset: Int) throws -> UInt16 {
         guard offset >= 0, offset + 2 <= count else { throw ZipError.truncated("u16") }
-        return UInt16(byte(at: offset)) | (UInt16(byte(at: offset + 1)) << 8)
+        return UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
     }
 
     func u32(at offset: Int) throws -> UInt32 {
         guard offset >= 0, offset + 4 <= count else { throw ZipError.truncated("u32") }
-        return UInt32(byte(at: offset))
-            | (UInt32(byte(at: offset + 1)) << 8)
-            | (UInt32(byte(at: offset + 2)) << 16)
-            | (UInt32(byte(at: offset + 3)) << 24)
+        return UInt32(bytes[offset])
+            | (UInt32(bytes[offset + 1]) << 8)
+            | (UInt32(bytes[offset + 2]) << 16)
+            | (UInt32(bytes[offset + 3]) << 24)
     }
 
     func u64(at offset: Int) throws -> UInt64 {
         guard offset >= 0, offset + 8 <= count else { throw ZipError.truncated("u64") }
-        var value: UInt64 = 0
-        for i in (0..<8).reversed() {
-            value = (value << 8) | UInt64(byte(at: offset + i))
-        }
-        return value
+        let lo = UInt64(bytes[offset])
+            | (UInt64(bytes[offset + 1]) << 8)
+            | (UInt64(bytes[offset + 2]) << 16)
+            | (UInt64(bytes[offset + 3]) << 24)
+        let hi = UInt64(bytes[offset + 4])
+            | (UInt64(bytes[offset + 5]) << 8)
+            | (UInt64(bytes[offset + 6]) << 16)
+            | (UInt64(bytes[offset + 7]) << 24)
+        return lo | (hi << 32)
     }
 
     func slice(at offset: Int, count sliceCount: Int) throws -> Data {
-        guard offset >= 0, sliceCount >= 0, offset + sliceCount <= count else {
+        guard offset >= 0, sliceCount >= 0, offset <= count - sliceCount else {
             throw ZipError.truncated("slice")
         }
-        let start = data.startIndex + offset
-        return data.subdata(in: start..<(start + sliceCount))
+        return copyData(at: offset, count: sliceCount)
+    }
+
+    func copyData(at offset: Int, count sliceCount: Int) -> Data {
+        guard sliceCount > 0, let base = bytes.baseAddress else { return Data() }
+        return Data(bytes: base.advanced(by: offset), count: sliceCount)
     }
 }

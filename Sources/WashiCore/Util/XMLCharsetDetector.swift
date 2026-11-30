@@ -5,6 +5,19 @@ import Foundation
 // 日本語の旧来 EPUB では Shift_JIS 系を CP932 として復号する。
 package enum XMLCharsetDetector {
     private static let scanByteCount = 1024
+    // 呼び出しごとの正規表現コンパイルを避ける(WashiXML・スキームハンドラの全文書で通る)。
+    private static let xmlEncodingRegex = try! NSRegularExpression(
+        pattern: #"(?is)<\?xml\b[^?]*?\bencoding\s*=\s*[\"']\s*([A-Za-z0-9._:-]+)\s*[\"']"#)
+    private static let metaTagRegex = try! NSRegularExpression(
+        pattern: #"(?is)<meta\b[^>]*>"#)
+    private static let httpEquivCharsetRegex = try! NSRegularExpression(
+        pattern: #"(?i)\bcharset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)"#)
+    private static let charsetAttributeRegex = try! NSRegularExpression(
+        pattern: #"(?is)(?:^|\s)charset\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'=<>`]+))"#)
+    private static let httpEquivAttributeRegex = try! NSRegularExpression(
+        pattern: #"(?is)(?:^|\s)http-equiv\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'=<>`]+))"#)
+    private static let contentAttributeRegex = try! NSRegularExpression(
+        pattern: #"(?is)(?:^|\s)content\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'=<>`]+))"#)
 
     /// cooViewer-oxr.12: XML 宣言、meta charset、http-equiv の順に宣言名を探す。
     package static func declaredCharsetName(
@@ -15,38 +28,32 @@ package enum XMLCharsetDetector {
             data: data.prefix(scanByteCount), encoding: .isoLatin1)
         else { return nil }
 
-        if let charset = firstCapture(
-            #"(?is)<\?xml\b[^?]*?\bencoding\s*=\s*[\"']\s*([A-Za-z0-9._:-]+)\s*[\"']"#,
-            in: source)
-        {
+        if let charset = firstCapture(xmlEncodingRegex, in: source) {
             return charset
         }
         guard includesHTMLMeta else { return nil }
 
         let range = NSRange(source.startIndex..<source.endIndex, in: source)
-        guard let expression = try? NSRegularExpression(
-            pattern: #"(?is)<meta\b[^>]*>"#)
-        else { return nil }
-        let tags = expression.matches(in: source, range: range).compactMap { match in
+        let matches = metaTagRegex.matches(in: source, range: range)
+        guard !matches.isEmpty else { return nil }
+        let tags = matches.compactMap { match in
             Range(match.range, in: source).map { String(source[$0]) }
         }
 
         // cooViewer-oxr.12: 直接 charset は http-equiv より優先する。
         for tag in tags {
-            if let charset = attribute("charset", in: tag),
+            if let charset = attribute(charsetAttributeRegex, in: tag),
                isValidCharsetName(charset)
             {
                 return charset
             }
         }
         for tag in tags {
-            guard attribute("http-equiv", in: tag)?
+            guard attribute(httpEquivAttributeRegex, in: tag)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .caseInsensitiveCompare("Content-Type") == .orderedSame,
-                let content = attribute("content", in: tag),
-                let charset = firstCapture(
-                    #"(?i)\bcharset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)"#,
-                    in: content)
+                let content = attribute(contentAttributeRegex, in: tag),
+                let charset = firstCapture(httpEquivCharsetRegex, in: content)
             else { continue }
             return charset
         }
@@ -80,9 +87,9 @@ package enum XMLCharsetDetector {
         }
     }
 
-    private static func firstCapture(_ pattern: String, in source: String) -> String? {
-        guard let expression = try? NSRegularExpression(pattern: pattern),
-              let match = expression.firstMatch(
+    private static func firstCapture(_ expression: NSRegularExpression,
+                                     in source: String) -> String? {
+        guard let match = expression.firstMatch(
                 in: source,
                 range: NSRange(source.startIndex..<source.endIndex, in: source)),
               match.numberOfRanges > 1,
@@ -91,12 +98,9 @@ package enum XMLCharsetDetector {
         return String(source[range])
     }
 
-    private static func attribute(_ name: String, in tag: String) -> String? {
-        let escaped = NSRegularExpression.escapedPattern(for: name)
-        let pattern = #"(?is)(?:^|\s)"# + escaped
-            + #"\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'=<>`]+))"#
-        guard let expression = try? NSRegularExpression(pattern: pattern),
-              let match = expression.firstMatch(
+    private static func attribute(_ expression: NSRegularExpression,
+                                  in tag: String) -> String? {
+        guard let match = expression.firstMatch(
                 in: tag,
                 range: NSRange(tag.startIndex..<tag.endIndex, in: tag))
         else { return nil }
@@ -109,7 +113,10 @@ package enum XMLCharsetDetector {
     }
 
     private static func isValidCharsetName(_ name: String) -> Bool {
-        name.range(of: #"^[A-Za-z0-9._:-]+$"#,
-                   options: .regularExpression) != nil
+        !name.isEmpty && name.utf8.allSatisfy { byte in
+            (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
+                || (0x30...0x39).contains(byte)
+                || byte == 0x2E || byte == 0x5F || byte == 0x3A || byte == 0x2D
+        }
     }
 }
