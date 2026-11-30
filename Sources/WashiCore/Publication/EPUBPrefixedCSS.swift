@@ -37,6 +37,8 @@ public enum EPUBPrefixedCSS {
         ("-epub-text-underline-position", "text-underline-position"),
         ("-epub-ruby-position", "ruby-position"),
     ]
+    private static let unsupportedMap: [String: String] =
+        Dictionary(uniqueKeysWithValues: unsupported.map { ($0.prefixed, $0.standard) })
 
     /// スタイルシート本文に標準プロパティの宣言を補う。
     /// コメント・文字列・関数・カスタムプロパティの中身はそのまま保つ。
@@ -45,7 +47,7 @@ public enum EPUBPrefixedCSS {
     /// Preserves the contents of comments, strings, functions, and custom properties.
     public static func polyfilled(_ css: String) -> String {
         let input = Array(css.utf8)
-        let properties = Dictionary(uniqueKeysWithValues: unsupported.map { ($0.prefixed, $0.standard) })
+        let properties = unsupportedMap
         var output: [UInt8] = []
         var unchangedStart = 0
         var index = 0
@@ -66,7 +68,8 @@ public enum EPUBPrefixedCSS {
                 startsStatement = false
                 continue
             }
-            if groups.isEmpty, startsStatement {
+            // 対象 6 プロパティとカスタムプロパティ(--)はいずれも '-' で始まる。
+            if groups.isEmpty, startsStatement, byte == 0x2d {
                 var nameEnd = index
                 while nameEnd < input.count, isNameByte(input[nameEnd]) { nameEnd += 1 }
                 let name = String(decoding: input[index..<nameEnd], as: UTF8.self).lowercased()
@@ -114,24 +117,49 @@ public enum EPUBPrefixedCSS {
     /// An entry point to use only when the text type is CSS.
     /// Inputs larger than 32 MiB (32 × 1024 × 1024 bytes) are returned unchanged without polyfilling.
     public static func polyfilledStylesheet(_ data: Data) -> Data {
-        guard data.count <= stylesheetByteLimit else { return data }
-        guard let text = String(data: data, encoding: .utf8),
-              text.range(of: "-epub-", options: .caseInsensitive) != nil else { return data }
+        guard data.count <= stylesheetByteLimit,
+              containsASCIIEpubPrefix(data),
+              let text = String(data: data, encoding: .utf8) else { return data }
         let converted = polyfilled(text)
         return converted == text ? data : Data(converted.utf8)
+    }
+
+    /// UTF-8 バイト列から ASCII 大文字小文字無視で "-epub-" を直接探す(無い CSS は String 化しない)。
+    private static func containsASCIIEpubPrefix(_ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            guard bytes.count >= 6 else { return false }
+            let limit = bytes.count - 6
+            var i = 0
+            while i <= limit {
+                if bytes[i] == 0x2d,
+                   (bytes[i + 1] | 0x20) == 0x65, // e
+                   (bytes[i + 2] | 0x20) == 0x70, // p
+                   (bytes[i + 3] | 0x20) == 0x75, // u
+                   (bytes[i + 4] | 0x20) == 0x62, // b
+                   bytes[i + 5] == 0x2d {
+                    return true
+                }
+                i += 1
+            }
+            return false
+        }
     }
 
     private static func skippingTrivia(_ input: [UInt8], from start: Int) -> Int {
         var index = start
         while index < input.count {
-            if [0x09, 0x0a, 0x0c, 0x0d, 0x20].contains(input[index]) {
+            switch input[index] {
+            case 0x09, 0x0a, 0x0c, 0x0d, 0x20:
                 index += 1
-            } else if index + 1 < input.count, input[index] == 0x2f, input[index + 1] == 0x2a {
+            case 0x2f where index + 1 < input.count && input[index + 1] == 0x2a:
                 index += 2
                 while index + 1 < input.count,
                       !(input[index] == 0x2a && input[index + 1] == 0x2f) { index += 1 }
                 index = min(input.count, index + 2)
-            } else { break }
+            default:
+                return index
+            }
         }
         return index
     }

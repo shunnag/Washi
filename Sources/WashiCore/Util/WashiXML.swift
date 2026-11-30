@@ -31,8 +31,8 @@ enum WashiXML {
         let head = data.prefix(4)
         guard !head.contains(0), !head.starts(with: [0xFE, 0xFF]),
               !head.starts(with: [0xFF, 0xFE]) else { return false }
-        try validateProlog(data)
-        guard try !containsNamedEntity(data) else { return false }
+        let normalized = try validatePrologAndNormalize(data)
+        guard !containsNamedEntity(inNormalized: normalized) else { return false }
         let scanner = SingleImageRejectionScanner()
         let parser = XMLParser(data: data)
         parser.delegate = scanner
@@ -41,6 +41,9 @@ enum WashiXML {
     }
 
     private final class SingleImageRejectionScanner: NSObject, XMLParserDelegate {
+        private static let displayNoneRegex = try! NSRegularExpression(
+            pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
+            options: [.caseInsensitive])
         private var stack: [(hidden: Bool, svg: Bool)] = []
         private var bodyDepth: Int?
         private var finishedBody = false
@@ -50,15 +53,26 @@ enum WashiXML {
         func parser(_ parser: XMLParser, didStartElement elementName: String,
                     namespaceURI: String?, qualifiedName qName: String?,
                     attributes attributeDict: [String: String]) {
-            let name = elementName.split(separator: ":").last.map(String.init) ?? elementName
+            let name: Substring
+            if let colon = elementName.lastIndex(of: ":") {
+                name = elementName[elementName.index(after: colon)...]
+            } else {
+                name = elementName[...]
+            }
             if name == "body", bodyDepth == nil, !finishedBody { bodyDepth = stack.count }
-            let svg = stack.last?.svg == true || name.lowercased() == "svg"
-            let hidden = stack.last?.hidden == true || attributeDict["hidden"] != nil
-                || ["script", "style"].contains(name.lowercased())
-                || (svg && ["title", "desc"].contains(name.lowercased()))
-                || attributeDict["style"]?.range(
-                    of: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
-                    options: [.regularExpression, .caseInsensitive]) != nil
+            let lowered = name.lowercased()
+            let svg = stack.last?.svg == true || lowered == "svg"
+            let hidden: Bool
+            if stack.last?.hidden == true || attributeDict["hidden"] != nil
+                || lowered == "script" || lowered == "style"
+                || (svg && (lowered == "title" || lowered == "desc")) {
+                hidden = true
+            } else if let style = attributeDict["style"] {
+                hidden = Self.displayNoneRegex.firstMatch(
+                    in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil
+            } else {
+                hidden = false
+            }
             stack.append((hidden, svg))
             // 深い木は従来の構造検証に任せ、走査の状態を無制限に増やさない。
             if stack.count > maxElementDepth { parser.abortParsing(); return }
@@ -96,21 +110,23 @@ enum WashiXML {
     ]
 
     static func document(from data: Data) throws -> XMLDocument {
-        try validateProlog(data)   // ← 生データ先行の現順序は維持(変更禁止)
+        // 生データ先行の現順序を維持しつつ、UTF-16 正規化は 1 回にまとめる。
+        let normalized = try validatePrologAndNormalize(data)
         // 外部 DTD 参照付き DOCTYPE の XHTML では .nodeLoadExternalEntitiesNever の
         // 下で名前付き実体(&nbsp; 等)が空展開され、素パースが成功して catch の
         // 救済に入らない。既知実体を含むなら先に数値参照へ畳んでから解析し、
         // WebKit の DOM 本文と抽出テキストを一致させる(cooViewer-aj4)。
         // ※ CDATA/コメント内の見かけ実体も置換されるが、従来の catch 経路と同じ
         //   既知の制限(実在 EPUB では稀)。
-        let source = try containsNamedEntity(data) ? sanitizeEntities(data) : data
+        let hasNamedEntity = containsNamedEntity(inNormalized: normalized)
+        let source = hasNamedEntity ? sanitizeNormalizedEntities(normalized) : data
         try validateStructure(source)
         let document: XMLDocument
         do {
             document = try XMLDocument(data: source, options: options)
         } catch {
             // 前処理で拾えない実体・別の整形不良は従来どおり sanitize で再挑戦
-            let sanitized = try sanitizeEntities(data)
+            let sanitized = hasNamedEntity ? source : sanitizeNormalizedEntities(normalized)
             try validateStructure(sanitized)
             document = try XMLDocument(data: sanitized, options: options)
         }
@@ -179,12 +195,12 @@ enum WashiXML {
         }
     }
 
-    /// 内部 DTD の実体宣言を検査する。.nodeLoadExternalEntitiesNever は
-    /// **外部**実体しか遮断せず、内部サブセットの実体展開(billion laughs)は
-    /// 素通しでメモリ枯渇に至る。一方、実在の EPUB 2 系ファイルには
-    /// `<!ENTITY nbsp "&#160;">` 程度の互換シムが紛れるため、全面禁止は
-    /// せず「少数・短値・入れ子なし」の宣言だけを許す
-    private static func validateProlog(_ rawData: Data) throws {
+    /// 内部 DTD の実体宣言を検査し、UTF-16 であれば UTF-8 正規化済みのバイト列を返す。
+    /// .nodeLoadExternalEntitiesNever は **外部** 実体しか遮断せず、内部サブセットの
+    /// 実体展開(billion laughs)は素通しでメモリ枯渇に至る。一方、実在の EPUB 2 系ファイルには
+    /// `<!ENTITY nbsp "&#160;">` 程度の互換シムが紛れるため、全面禁止はせず
+    /// 「少数・短値・入れ子なし」の宣言だけを許す
+    private static func validatePrologAndNormalize(_ rawData: Data) throws -> Data {
         // cooViewer-oxr.85 / Washi-yru: UTF-32・EBCDIC は ASCII バイト検査を
         // 迂回して libxml2 に巨大な内部実体を展開させるため、BOM・先頭
         // バイト列・XML 宣言のいずれで判明しても解析前に拒否する。
@@ -196,12 +212,12 @@ enum WashiXML {
         // リテラルを見るスキャナが DOCTYPE を素通しし、UTF-16 で書かれた
         // 実体爆弾がガードを丸ごと迂回する
         let data = try normalizedXMLBytes(rawData)
-        guard let doctype = try internalDoctypeSlice(data) else { return }
+        guard let doctype = try internalDoctypeSlice(data) else { return data }
         // 引用状態を追う走査で得た内部サブセットだけを検査する。
         // 引用内のコメント/PI 区切りを宣言境界をまたいで結ぶと、
         // 間にある危険な宣言が除去され、検査を迂回されてしまう。
         let text = doctype.internalSubset
-        guard text.contains("<!ENTITY") else { return }
+        guard text.contains("<!ENTITY") else { return data }
         // 宣言の形は「名前 + 引用値」のみ許可(SYSTEM/PUBLIC/NDATA/
         // パラメータ実体 % は不許可 — 外部実体は読まないので宣言ごと拒否)
         var count = 0
@@ -219,6 +235,7 @@ enum WashiXML {
                 throw EPUBError.malformed("内部 DTD に危険な実体宣言がある")
             }
         }
+        return data
     }
 
     private static func unsupportedXMLEncoding(_ data: Data) -> String? {
@@ -316,114 +333,141 @@ enum WashiXML {
         // cooViewer-oxr.86: 未終端 DOCTYPE を後段の正規表現へ無制限に渡さない。
         // 1 回の前向き走査を 64 KiB で打ち切り、入力長に依存する二乗時間を防ぐ。
         let maxDoctypeByteCount = 64 * 1024
-        var i = data.startIndex
-        let lt = UInt8(ascii: "<")
-        func matches(_ literal: String, at index: Data.Index) -> Bool {
-            let bytes = Array(literal.utf8)
-            guard data.distance(from: index, to: data.endIndex) >= bytes.count
-            else { return false }
-            for (offset, byte) in bytes.enumerated()
-            where data[data.index(index, offsetBy: offset)] != byte {
-                return false
-            }
-            return true
-        }
-        while i < data.endIndex {
-            guard data[i] == lt else {
-                i = data.index(after: i)
-                continue
-            }
-            if matches("<?", at: i) {
-                // 処理命令・XML 宣言: "?>" まで飛ばす
-                guard let end = data[i...].firstRange(of: Data("?>".utf8))
-                else { return nil }
-                i = end.upperBound
-            } else if matches("<!--", at: i) {
-                guard let end = data[i...].firstRange(of: Data("-->".utf8))
-                else { return nil }
-                i = end.upperBound
-            } else if matches("<!DOCTYPE", at: i) {
-                let start = i
-                var j = data.index(i, offsetBy: 9)
-                var quote: UInt8? = nil
-                var subsetDepth = 0
-                var inComment = false
-                var inProcessingInstruction = false
-                var subset = Data()
-                while j < data.endIndex {
-                    guard data.distance(from: start, to: j) < maxDoctypeByteCount else {
-                        throw EPUBError.malformed(
-                            "DOCTYPE exceeds the 65536-byte safety limit")
-                    }
-                    let byte = data[j]
-                    let wasInSubset = subsetDepth > 0
-                    if inComment {
-                        if matches("-->", at: j) {
-                            inComment = false
-                            j = data.index(j, offsetBy: 3)
-                            continue
-                        }
-                    } else if inProcessingInstruction {
-                        if matches("?>", at: j) {
-                            inProcessingInstruction = false
-                            j = data.index(j, offsetBy: 2)
-                            continue
-                        }
-                    } else if let q = quote {
-                        if byte == q { quote = nil }
-                    } else if matches("<!--", at: j) {
-                        // 除去したコメント/PI の両側を連結して、元にない
-                        // 宣言トークンを作らないよう空白を残す。
-                        if wasInSubset { subset.append(UInt8(ascii: " ")) }
-                        inComment = true
-                        j = data.index(j, offsetBy: 4)
-                        continue
-                    } else if matches("<?", at: j) {
-                        // 内部サブセット内の処理命令。PI 内の `]` や `>` に
-                        // 騙されて DOCTYPE を早期終了しないよう "?>" まで飛ばす
-                        if wasInSubset { subset.append(UInt8(ascii: " ")) }
-                        inProcessingInstruction = true
-                        j = data.index(j, offsetBy: 2)
-                        continue
-                    } else if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
-                        quote = byte
-                    } else if byte == UInt8(ascii: "[") {
-                        subsetDepth += 1
-                    } else if byte == UInt8(ascii: "]") {
-                        subsetDepth = max(0, subsetDepth - 1)
-                    } else if byte == UInt8(ascii: ">"), subsetDepth == 0 {
-                        guard let text = String(data: subset, encoding: .utf8) else {
-                            // Washi-yru: < (0x3C) は Shift_JIS/EUC-JP の trail byte に
-                            // 現れないため、生バイトで実体宣言の有無を判定できる。
-                            // 実体を含まない非 UTF-8 の宣言は検査対象から外す。
-                            guard subset.firstRange(of: Data("<!ENTITY".utf8)) == nil else {
-                                throw EPUBError.malformed("DTD の文字コードを判定できない")
-                            }
-                            return (data[start...j], "")
-                        }
-                        return (data[start...j], text)
-                    }
-                    // 外部 ID のリテラルと外側の [ ] は含めず、本物の
-                    // コメント/PI だけを省く。引用内の区切りは値として残す。
-                    if wasInSubset, subsetDepth > 0, !inComment, !inProcessingInstruction {
-                        subset.append(byte)
-                    }
-                    j = data.index(after: j)
+        return try data.withUnsafeBytes { raw -> (doctype: Data, internalSubset: String)? in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let count = bytes.count
+            let lt = UInt8(ascii: "<")
+            func matches(_ pattern: [UInt8], at index: Int) -> Bool {
+                guard count - index >= pattern.count else { return false }
+                for offset in 0..<pattern.count where bytes[index + offset] != pattern[offset] {
+                    return false
                 }
-                throw EPUBError.malformed("Unterminated DOCTYPE declaration")
-            } else {
-                return nil  // ルート要素(または他の <! 構文)に到達: DTD なし
+                return true
             }
+            func findEnd(_ pattern: [UInt8], from start: Int) -> Int? {
+                guard count - start >= pattern.count else { return nil }
+                let limit = count - pattern.count
+                var pos = start
+                while pos <= limit {
+                    if bytes[pos] == pattern[0], matches(pattern, at: pos) {
+                        return pos + pattern.count
+                    }
+                    pos += 1
+                }
+                return nil
+            }
+            let piStart: [UInt8] = [0x3C, 0x3F]          // <?
+            let piEnd: [UInt8] = [0x3F, 0x3E]            // ?>
+            let commentStart: [UInt8] = [0x3C, 0x21, 0x2D, 0x2D] // <!--
+            let commentEnd: [UInt8] = [0x2D, 0x2D, 0x3E] // -->
+            let doctypeStart: [UInt8] = [0x3C, 0x21, 0x44, 0x4F, 0x43, 0x54, 0x59, 0x50, 0x45] // <!DOCTYPE
+
+            var i = 0
+            while i < count {
+                guard bytes[i] == lt else { i += 1; continue }
+                if matches(piStart, at: i) {
+                    guard let end = findEnd(piEnd, from: i + 2) else { return nil }
+                    i = end
+                } else if matches(commentStart, at: i) {
+                    guard let end = findEnd(commentEnd, from: i + 4) else { return nil }
+                    i = end
+                } else if matches(doctypeStart, at: i) {
+                    let start = i
+                    var j = i + 9
+                    var quote: UInt8? = nil
+                    var subsetDepth = 0
+                    var inComment = false
+                    var inProcessingInstruction = false
+                    var subset = Data()
+                    while j < count {
+                        guard j - start < maxDoctypeByteCount else {
+                            throw EPUBError.malformed(
+                                "DOCTYPE exceeds the 65536-byte safety limit")
+                        }
+                        let byte = bytes[j]
+                        let wasInSubset = subsetDepth > 0
+                        if inComment {
+                            if matches(commentEnd, at: j) {
+                                inComment = false
+                                j += 3
+                                continue
+                            }
+                        } else if inProcessingInstruction {
+                            if matches(piEnd, at: j) {
+                                inProcessingInstruction = false
+                                j += 2
+                                continue
+                            }
+                        } else if let q = quote {
+                            if byte == q { quote = nil }
+                        } else if matches(commentStart, at: j) {
+                            if wasInSubset { subset.append(UInt8(ascii: " ")) }
+                            inComment = true
+                            j += 4
+                            continue
+                        } else if matches(piStart, at: j) {
+                            if wasInSubset { subset.append(UInt8(ascii: " ")) }
+                            inProcessingInstruction = true
+                            j += 2
+                            continue
+                        } else if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
+                            quote = byte
+                        } else if byte == UInt8(ascii: "[") {
+                            subsetDepth += 1
+                        } else if byte == UInt8(ascii: "]") {
+                            subsetDepth = max(0, subsetDepth - 1)
+                        } else if byte == UInt8(ascii: ">"), subsetDepth == 0 {
+                            let slice = data.subdata(in: (data.startIndex + start)..<(data.startIndex + j + 1))
+                            guard let text = String(data: subset, encoding: .utf8) else {
+                                // Washi-yru: < (0x3C) は Shift_JIS/EUC-JP の trail byte に
+                                // 現れないため、生バイトで実体宣言の有無を判定できる。
+                                // 実体を含まない非 UTF-8 の宣言は検査対象から外す。
+                                guard subset.firstRange(of: Data("<!ENTITY".utf8)) == nil else {
+                                    throw EPUBError.malformed("DTD の文字コードを判定できない")
+                                }
+                                return (slice, "")
+                            }
+                            return (slice, text)
+                        }
+                        if wasInSubset, subsetDepth > 0, !inComment, !inProcessingInstruction {
+                            subset.append(byte)
+                        }
+                        j += 1
+                    }
+                    throw EPUBError.malformed("Unterminated DOCTYPE declaration")
+                } else {
+                    return nil
+                }
+            }
+            return nil
         }
-        return nil
+    }
+
+    /// XML 定義済み 5 実体(amp/lt/gt/quot/apos)を String 確保なしで高速に除外する。
+    private static func isXMLPredefinedEntity(_ bytes: UnsafeBufferPointer<UInt8>,
+                                              start: Int, end: Int) -> Bool {
+        switch end - start {
+        case 2:
+            return (bytes[start] == 0x6C && bytes[start + 1] == 0x74)       // lt
+                || (bytes[start] == 0x67 && bytes[start + 1] == 0x74)       // gt
+        case 3:
+            return bytes[start] == 0x61 && bytes[start + 1] == 0x6D
+                && bytes[start + 2] == 0x70                                 // amp
+        case 4:
+            return (bytes[start] == 0x71 && bytes[start + 1] == 0x75
+                    && bytes[start + 2] == 0x6F && bytes[start + 3] == 0x74) // quot
+                || (bytes[start] == 0x61 && bytes[start + 1] == 0x70
+                    && bytes[start + 2] == 0x6F && bytes[start + 3] == 0x73) // apos
+        default:
+            return false
+        }
     }
 
     /// cooViewer-oxr.10/13: WHATWG 表にある HTML 名前実体を 1 回の走査で探す。
     /// & (0x26) は Shift_JIS/EUC-JP の trail byte 範囲に入らないため、
     /// 非 UTF-8 のまま走査しても ASCII の実体名を誤認しない。
-    private static func containsNamedEntity(_ data: Data) throws -> Bool {
-        let normalized = try normalizedXMLBytes(data)
-        return normalized.withUnsafeBytes { rawBuffer in
+    private static func containsNamedEntity(inNormalized normalized: Data) -> Bool {
+        normalized.withUnsafeBytes { rawBuffer in
             let bytes = rawBuffer.bindMemory(to: UInt8.self)
             var index = 0
             while index < bytes.count {
@@ -444,8 +488,12 @@ enum WashiXML {
                     cursor += 1
                 }
                 if cursor < bytes.count, bytes[cursor] == UInt8(ascii: ";") {
-                    let name = String(decoding: bytes[nameStart..<cursor], as: UTF8.self)
-                    if HTMLEntities.table[name] != nil { return true }
+                    if !isXMLPredefinedEntity(bytes, start: nameStart, end: cursor) {
+                        let name = String(decoding: bytes[nameStart..<cursor], as: UTF8.self)
+                        if HTMLEntities.table[name] != nil { return true }
+                    }
+                    index = cursor + 1
+                    continue
                 }
                 index += 1
             }
@@ -457,9 +505,7 @@ enum WashiXML {
     /// 1 回の走査で数値文字参照へ置換する。未知の実体名は変更しない。
     /// 非 UTF-8(Shift_JIS/EUC-JP/UTF-16)の文書でも救済できるよう、宣言の
     /// encoding を尊重して復号してから置換し、UTF-8 で再エンコードする
-    private static func sanitizeEntities(_ rawData: Data) throws -> Data {
-        // UTF-16 は先に UTF-8 バイトへ畳む
-        let data = try normalizedXMLBytes(rawData)
+    private static func sanitizeNormalizedEntities(_ data: Data) -> Data {
         guard let text = decodeXMLText(data) else { return data }
         let sanitized = replacingNamedEntities(in: text)
         // 出力バイトは UTF-8。宣言の encoding が別物のままだと再パースが
