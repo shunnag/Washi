@@ -1230,7 +1230,8 @@ enum ReaderScripts {
                 }
             }
 
-            // components(separatedBy: .whitespaces) と同じ集合: Unicode Zs + TAB。
+            // 抽出側と本文位置を揃えるため、水平空白はタブと Unicode の Zs に限る。
+            // Foundation の CharacterSet.whitespaces に含まれる U+200B は本文として残す。
             // 改行系はこの段階では畳まない。コード単位で判定するため Zs を
             // 直接並べる(BMP のみ。正規表現との一致は EPUBTextMappingTests で検証)
             function isWhitespaceCode(code) {
@@ -1238,7 +1239,7 @@ enum ReaderScripts {
                     || code === 0x1680 || (code >= 0x2000 && code <= 0x200A)
                     || code === 0x202F || code === 0x205F || code === 0x3000;
             }
-            // trimmingCharacters(in: .whitespacesAndNewlines) と同じ集合
+            // 前後では同じ水平空白に改行文字を加えて除く。U+200B は両端でも残す。
             function isTrimCode(code) {
                 return isWhitespaceCode(code) || code === 0x000A || code === 0x000B
                     || code === 0x000C || code === 0x000D || code === 0x0085

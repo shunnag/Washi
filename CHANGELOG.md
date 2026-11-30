@@ -10,14 +10,21 @@
 
 - `./` や `/` で始まるエントリ名の別名を作るとき、該当するエントリが無い通常の本では、
   衝突検査のために全エントリ名を小文字化しない(Washi-3r1)。
-- 内部の読み込み・解析・検索・配信経路の不要な確保と再走査を削減した(公開 API と動作は不変):
-  `RescuingContainerReader` の大文字小文字救済索引を最初の不一致まで遅延構築、
-  `ZipArchive` の deflate 展開で圧縮データの複製を廃し出力窓ごとに CRC-32 を同時計算、
-  `XMLCharsetDetector` / `WashiXML` の正規表現を事前コンパイルし UTF-16 正規化と定義済み 5 実体の判定を高速化、
-  `EPUBTextExtraction` の祖先走査と空白正規化を単一走査化、
-  `EPUBSearch` の全半角畳み込みで中間文字配列を廃止、
-  `EPUBSchemeHandler` の UTF-8 妥当性検査をメインスレッドでの `String` 確保なしに変更、
-  `EPUBPaginationCensus` の項目ごと setup JSON の再直列化をキャッシュ。
+- 読み込み・解析・検索・配信時のメモリ確保と再走査を削減した(#40)。公開 API は従来どおり。
+  `ContainerReader` は大小文字違いを救済する索引を遅延構築し、`EPUBFixedLayout` のサイズ照会でも
+  完全一致を先に試す。`ZipArchive` は圧縮データの複製を省き、deflate の出力窓ごとに CRC-32 を計算する。
+  `EPUBPublication` は代替項目のない spine で連鎖の構築を省き、`EPUBPrefixedCSS` は
+  `-epub-` のないスタイルシートの文字列化を省く。`WashiXML` と `XMLCharsetDetector` の宣言検査、
+  `XMLElement+EPUB` と `EPUBTextExtraction` の祖先走査、`EPUBSearch` の全半角の畳み込みも高速化した。
+  `EPUBSchemeHandler` は本文を文字列化せず UTF-8 を検証し、`EPUBPaginationCensus` は設定 JSON を再利用する。
+- 本文抽出と検索語の正規化では、水平空白をタブと Unicode の Zs に揃えた。
+  U+200B(ゼロ幅スペース)は文中でも両端でも保持され、表示側の本文位置と一致する。
+- `ContainerPath` はパスを `/` のバイトで区切る。直後に結合文字・書式文字がある名前でも
+  空の成分や `.`・`..` を個別に判定するため、1.27.2 より厳しく拒否する。
+- DOCTYPE より前のコメントや処理命令では、`<!-->`・`<!--->`・`<?>` の開始記号を終端と兼用しない。
+  1.27.2 で後続の内部実体宣言が検査をすり抜ける場合があったため、開始記号の直後から終端を探す。
+- ZIP の CRC 不一致と deflate の途中終端、UTF-8 の境界値、DOCTYPE 前の開始記号、
+  パスの区切り、ゼロ幅スペース、charset の末尾改行を回帰テストに追加した。
 
 ## [1.27.2] - 2026-11-09
 
