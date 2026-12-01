@@ -72,7 +72,7 @@ final class ReadingSystemTests: XCTestCase {
                 """, arguments: [:], in: nil, contentWorld: .page)
             return (result as? [String]) ?? ["not-an-array"]
         }.value
-        XCTAssertEqual(report, ["Washi", "paginated", "true", "false", "false", "1.27.2"],
+        XCTAssertEqual(report, ["Washi", "paginated", "true", "false", "false", "1.28.0"],
                        "epubReadingSystem の内容が期待と違う: \(report)")
     }
 

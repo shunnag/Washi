@@ -47,7 +47,7 @@ let package = Package(
     name: "MyReader",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/shunnag/Washi.git", from: "1.27.2")
+        .package(url: "https://github.com/shunnag/Washi.git", from: "1.28.0")
     ],
     targets: [
         .executableTarget(

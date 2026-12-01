@@ -125,7 +125,7 @@ extension EPUBPublication {
 
     /// 連続する空白を 1 つに畳み、行頭行末の空白を除く(改行は段落境界として
     /// 残すが、3 つ以上連続する改行は 2 つへ丸める)。
-    /// CharacterSet.whitespaces(TAB + Unicode Zs) と "\n" 分割・前後トリムを
+    /// 水平空白の畳み込みと "\n" 分割・前後トリムを
     /// 単一走査で行い、行配列・語配列の中間確保を省く。
     static func collapsingWhitespace(_ text: String) -> String {
         var result = ""
@@ -171,7 +171,8 @@ extension EPUBPublication {
         return trimWhitespacesAndNewlines(result)
     }
 
-    /// Foundation の CharacterSet.whitespaces(U+0009 + Unicode Zs)と一致する判定。
+    /// 表示側の本文位置と揃えるため、水平空白はタブと Unicode の Zs に限る。
+    /// Foundation の CharacterSet.whitespaces に含まれる U+200B は本文として残す。
     @inline(__always)
     private static func isHorizontalWhitespace(_ v: UInt32) -> Bool {
         v == 0x0020 || v == 0x0009 || v == 0x00A0
@@ -179,7 +180,7 @@ extension EPUBPublication {
             || v == 0x202F || v == 0x205F || v == 0x3000
     }
 
-    /// Foundation の CharacterSet.whitespacesAndNewlines と一致する前後トリム。
+    /// 行頭・行末では同じ水平空白に改行文字を加えて除く。U+200B は両端でも残す。
     private static func trimWhitespacesAndNewlines(_ s: String) -> String {
         @inline(__always)
         func isTrim(_ v: UInt32) -> Bool {

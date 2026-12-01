@@ -399,13 +399,16 @@ enum WashiXML {
                                 continue
                             }
                         } else if let q = quote {
+                            // 引用値に現れる区切りは値の一部として残す。
                             if byte == q { quote = nil }
                         } else if matches(commentStart, at: j) {
+                            // コメント・処理命令を除いた前後が連結し、元にない宣言になるのを防ぐ。
                             if wasInSubset { subset.append(UInt8(ascii: " ")) }
                             inComment = true
                             j += 4
                             continue
                         } else if matches(piStart, at: j) {
+                            // 処理命令中の ] や > で内部サブセットが早く閉じないよう終端まで飛ばす。
                             if wasInSubset { subset.append(UInt8(ascii: " ")) }
                             inProcessingInstruction = true
                             j += 2
@@ -429,6 +432,7 @@ enum WashiXML {
                             }
                             return (slice, text)
                         }
+                        // 外部 ID の引用値と外側の角括弧を除き、内部の宣言だけを検査に渡す。
                         if wasInSubset, subsetDepth > 0, !inComment, !inProcessingInstruction {
                             subset.append(byte)
                         }
