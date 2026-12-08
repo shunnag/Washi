@@ -205,6 +205,56 @@ public protocol EPUBReaderViewDelegate: AnyObject {
     /// or invalidated). See view.pageCensus / censusTotalPages /
     /// currentGlobalPageRange.
     func readerViewDidUpdatePageCensus(_ view: EPUBReaderView)
+    /// 表示中の項目の再ページ割りが終わり、新しいページ割りが画面に反映された。
+    /// 再ページ割りが走るのは、リサイズ、組版に効く設定(余白・文字サイズなど)の
+    /// 変更、非表示やウインドウから外した状態からの復帰のとき。再ページ割りは
+    /// 進行率を保つので、文の位置へ厳密に戻したいホストは、ここで `go(to:)` に
+    /// テキストアンカー付きの位置を渡し直せる。
+    /// 再ページ割りが走るたびに呼ばれる(続けて変更すれば複数回)。設定やサイズを
+    /// 変えていない復帰でも呼ばれ、ビューで最初に開いた本(`unload()` の後も同じ)
+    /// では、表示の直後に寸法を反映する再ページ割りで 1 回呼ばれるのが普通。
+    /// 戻す位置を持っているときだけ戻し、待っている間に
+    /// ``readerView(_:didMoveTo:pageInItem:pageCountInItem:)`` で別の項目へ
+    /// 移ったら、持っている位置を捨てる。`go(to:)` は移動履歴に積まれる。
+    /// 次の場合は呼ばれない。初回の表示そのもの。失敗(``readerView(_:didFailWith:)``
+    /// だけが届く)。章の移動・非表示・`unload()` で取り消された再ページ割り。
+    /// 配色だけの変更や、寸法が変わらないレイアウトのやり直しのように、
+    /// 再ページ割りが要らない変更。WebView を作り直す設定
+    /// (`allowsScriptedContent`・`allowsMediaAutoplay`)の変更(同じ代入に組版の
+    /// 変更が含まれていても、読み込み直しになり didMoveTo だけが届く)。
+    /// 固定レイアウトの項目では、表示中に組版に効く設定を変えたときだけ届く。
+    /// リフローの項目のページ表示で、再ページ割りが位置を報告するときは、その
+    /// didMoveTo より後に届く。スクロール表示では、この後にも同じ位置の didMoveTo が
+    /// 届くことがある。順序に頼らず、必要なら ``EPUBReaderView/currentLocator`` を読む。
+    ///
+    /// Repagination of the displayed item finished and the new pagination is on
+    /// screen. Repagination runs after a resize, after a change to a
+    /// layout-affecting setting such as margins or font size, and when the view
+    /// returns from being hidden or removed from its window. Repagination
+    /// preserves the progression, so a host that needs to return to an exact
+    /// sentence can pass a locator with a text anchor to `go(to:)` here.
+    /// Called once for every repagination that runs, so consecutive changes can
+    /// produce several calls. It is also called on such a return when neither the
+    /// settings nor the size changed, and for the first book opened in a view
+    /// (also after `unload()`), a repagination that applies the view's size
+    /// usually produces one call right after the book appears. Return only when
+    /// the host holds a position to return to, and discard that position if
+    /// ``readerView(_:didMoveTo:pageInItem:pageCountInItem:)`` reports another
+    /// item while waiting. `go(to:)` adds an entry to the navigation history.
+    /// Not called for the initial display itself; when setup fails (only
+    /// ``readerView(_:didFailWith:)`` is sent); for a repagination cancelled by a
+    /// chapter change, hiding, or `unload()`; for changes that need no
+    /// repagination, such as a color-only change or a layout pass that keeps the
+    /// same size; or for changes to settings that rebuild the web view
+    /// (`allowsScriptedContent`, `allowsMediaAutoplay`), which reload the item
+    /// and send only didMoveTo even when the same assignment changes the layout.
+    /// For fixed-layout items it is called only when a layout-affecting setting
+    /// changes while the view is visible.
+    /// In paginated display of a reflowable item, when the repagination reports
+    /// a position, this call arrives after that didMoveTo. In scrolled display
+    /// another didMoveTo for the same position may follow it. Do not rely on the
+    /// order; read ``EPUBReaderView/currentLocator`` when needed.
+    func readerViewDidFinishRepagination(_ view: EPUBReaderView)
     /// メディアオーバーレイ(SMIL)の再生が始まった、または一時停止・停止した。
     /// 再生/一時停止コントロールの状態を同期するために使う。
     ///
@@ -262,6 +312,7 @@ public extension EPUBReaderViewDelegate {
                     forward: Bool, in pageRect: CGRect) -> Bool { false }
     func readerView(_ view: EPUBReaderView, didFailWith error: any Error) {}
     func readerViewDidUpdatePageCensus(_ view: EPUBReaderView) {}
+    func readerViewDidFinishRepagination(_ view: EPUBReaderView) {}
     func readerView(_ view: EPUBReaderView,
                     isPlayingMediaOverlayDidChange isPlaying: Bool) {}
     func readerViewMediaOverlayDidFinish(_ view: EPUBReaderView) {}
