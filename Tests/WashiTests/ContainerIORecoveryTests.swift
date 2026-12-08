@@ -115,6 +115,28 @@ final class ContainerIORecoveryTests: XCTestCase {
         }
     }
 
+    func testFolderReaderFollowsCurrentEditionOfTheBook() throws {
+        let manager = FileManager.default
+        let bookshelf = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: bookshelf, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: bookshelf) }
+        let selection = bookshelf.appendingPathComponent("Current")
+        for edition in ["First", "Second"] {
+            let directory = bookshelf.appendingPathComponent(edition)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+            try Data(edition.utf8).write(to: directory.appendingPathComponent("chapter.xhtml"))
+        }
+
+        try manager.createSymbolicLink(at: selection, withDestinationURL: bookshelf.appendingPathComponent("First"))
+        let reader = FolderContainerReader(rootURL: selection, readStrategy: .alwaysCopy)
+        XCTAssertEqual(try reader.read("chapter.xhtml"), Data("First".utf8))
+        try manager.removeItem(at: selection)
+        try manager.createSymbolicLink(at: selection, withDestinationURL: bookshelf.appendingPathComponent("Second"))
+        XCTAssertEqual(reader.allPaths, ["chapter.xhtml"])
+        XCTAssertTrue(reader.exists("chapter.xhtml"))
+        XCTAssertEqual(try reader.read("chapter.xhtml"), Data("Second".utf8))
+    }
+
     /// Washi-gc0: 展開済みフォルダでも、列挙するパスはすべて読み取れる。
     /// Cc を含む名前は列挙せず、書式文字(ZWNJ)を含む名前は列挙して読める。
     func testFolderListingMatchesReadablePaths() throws {
