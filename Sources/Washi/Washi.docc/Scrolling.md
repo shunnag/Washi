@@ -66,11 +66,17 @@ and styles, so repeated element IDs and selectors do not collide.
 
 `currentLocator` はスクロール途中の進行率も保持する。位置通知で保存し、
 `load(publication:at:)` または `go(to:)` で復元する。フォントや表示幅を変更した後も
-同じ文章へ戻したい場合は `currentLocatorWithTextAnchor()` を使う。
+同じ文章へ戻したい場合は `currentLocatorWithTextAnchor()` を使う。再ページ割りは
+進行率を保つので、変更の前に取った位置へ戻すときは
+`readerViewDidFinishRepagination(_:)` を受けてから `go(to:)` に渡す。待っている間に
+別の項目へ移ったら、その位置は捨てる。
 
 The current locator preserves intermediate scroll positions. Save it from position
 callbacks and restore with load or go. Use currentLocatorWithTextAnchor when the
 same text should be restored across changes in font or viewport size.
+Repagination preserves the progression, so to return to a position captured
+before the change, pass it to go after readerViewDidFinishRepagination, and
+discard it if another item is reported while waiting.
 
 `pageCountInItem`、census、atlas は、項目の長さを画面サイズで区切った数を返す。
 連続表示の章末の画面には次の章も入り得る。印刷ページ数や一意の物理ページではない。
