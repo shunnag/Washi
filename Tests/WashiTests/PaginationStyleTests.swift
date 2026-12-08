@@ -51,6 +51,36 @@ final class PaginationStyleTests: XCTestCase {
         return settings
     }
 
+    /// cooViewer-1dw8: 表の行が列をまたぐ章で、同一の設定に戻るたび
+    /// 初回のページ数を維持する。具体的な枚数は WebKit のフォントに依存する。
+    func testTablePageCountMatchesFirstSetupAfterRepagination() async throws {
+        let row = """
+            <tr><td>Property</td><td>Every reading system can configure its default
+            font family and font size before opening a book.</td></tr>
+            """
+        let table = "<table><tbody>" + String(repeating: row, count: 7) + "</tbody></table>"
+        let harness = try ReaderScriptHarness(
+            bodyHTML: String(repeating: "<p>A description of the next table.</p>" + table, count: 8),
+            size: CGSize(width: 800, height: 600),
+            headCSS: "table { border-spacing: 0; width: 100%; } td:first-child { width: 150px; }")
+        defer { harness.close() }
+        try await harness.load()
+
+        var enlarged = settings(fontScale: 2)
+        enlarged.columnMode = .double
+        let first = try await harness.setupPageCount(with: enlarged)
+        let repeated = try await harness.repaginatedPageCount(with: enlarged)
+        XCTAssertGreaterThan(first, 2)
+        XCTAssertEqual(repeated, first)
+
+        var normal = enlarged
+        normal.fontScale = 1
+        let smaller = try await harness.repaginatedPageCount(with: normal)
+        XCTAssertLessThan(smaller, first)
+        let restored = try await harness.repaginatedPageCount(with: enlarged)
+        XCTAssertEqual(restored, first)
+    }
+
     /// cooViewer-oxr.59: 高い画像の上限は figure 自体でなく子メディアに
     /// 適用し、figcaption と後続段落のレイアウト領域を重ねない。
     func testTallFigureCaptionDoesNotOverlapFollowingParagraph() async throws {

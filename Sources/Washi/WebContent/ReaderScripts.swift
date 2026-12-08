@@ -1720,6 +1720,15 @@ enum ReaderScripts {
             // cooViewer-oxr.60 / cooViewer-oxr.76: 著者 root を測る間は
             // 前回/今回の後置 userCSS を外し、倍率の二重適用を防ぐ。
             s.textContent = '';
+            // cooViewer-1dw8: WebKit は前回の段組みで断片化した表の行高を
+            // 次のレイアウトへ持ち越す。表のある文書を再ページ割りする時だけ、
+            // 初回の読み込みと同じ著者 CSS で一度レイアウトを確定する。
+            if (ready && !fixedLayout && !scrolled && document.querySelector('table')) {
+                ensureStyle('washi-pagination').textContent = '';
+                ensureStyle('washi-font-scale').textContent = '';
+                ensureStyle('washi-default-font').textContent = '';
+                void root().getBoundingClientRect();
+            }
             installDefaultFontCSS(options.defaultFontCSS || '');
             if (fixedLayout) {
                 ensureStyle('washi-font-scale').textContent = '';
