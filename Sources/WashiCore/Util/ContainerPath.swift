@@ -23,25 +23,16 @@ public enum ContainerPath {
     /// Returns the canonical container-internal path, clamping traversal above
     /// the container root. Returns nil for absolute URLs (http:, etc.).
     public static func resolve(base: String, href: String) -> String? {
-        // フラグメント・クエリを除去
-        var reference = href
-        if let hash = reference.firstIndex(of: "#") {
-            reference = String(reference[..<hash])
-        }
-        if let query = reference.firstIndex(of: "?") {
-            reference = String(reference[..<query])
-        }
+        // URI 構文の区切りは、後続する文字の書記素境界に依存しない。
+        let reference = href.unicodeScalars.prefix { $0 != "#" && $0 != "?" }
         guard !reference.isEmpty else { return sanitize(base) }
-        // スキームのコロンは最初のセグメントにだけ現れる。後続セグメントの
-        // コロンまで弾くと、正当なファイル名を外部 URL と誤認する
-        let firstSegment = reference.prefix { $0 != "/" }
-        if firstSegment.contains(":") { return nil }
-        let decoded = reference.removingPercentEncoding ?? reference
+        guard !reference.prefix(while: { $0 != "/" }).contains(":") else { return nil }
+        let text = String(reference)
+        let decoded = text.removingPercentEncoding ?? text
 
         let joined: String
-        if decoded.hasPrefix("/") {
-            // ルート相対(仕様外だが実在する)はコンテナルートからの絶対とみなす
-            joined = String(decoded.dropFirst())
+        if decoded.utf8.first == UInt8(ascii: "/") {
+            joined = String(decoded.unicodeScalars.dropFirst())
         } else {
             let baseDir = directory(of: sanitize(base))
             joined = baseDir.isEmpty ? decoded : baseDir + "/" + decoded
@@ -110,8 +101,8 @@ public enum ContainerPath {
     }
 
     static func directory(of path: String) -> String {
-        guard let slash = path.lastIndex(of: "/") else { return "" }
-        return String(path[..<slash])
+        guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")) else { return "" }
+        return String(decoding: path.utf8[..<slash], as: UTF8.self)
     }
 
     /// "a/./b/../c" → "a/c"。
@@ -119,20 +110,17 @@ public enum ContainerPath {
         // 通常の正規パスは先頭・末尾の "/"、空成分、"." / ".." を含まないため
         // 分割と結合を行わずそのまま返す。
         if isAlreadyCollapsed(path) { return path }
-        var stack: [Substring] = []
-        for component in path.split(separator: "/") {
-            switch component {
-            case ".":
-                continue
-            case "..":
-                // cooViewer-oxr.18: WHATWG URL の dot-segment 解決と同様に、
-                // ルートより上への .. は捨ててルートに留める。
-                if !stack.isEmpty { stack.removeLast() }
-            default:
+        let slash = UInt8(ascii: "/")
+        let dot = UInt8(ascii: ".")
+        var stack: [String.UTF8View.SubSequence] = []
+        for component in path.utf8.split(separator: slash) {
+            if component.count <= 2, component.allSatisfy({ $0 == dot }) {
+                if component.count == 2, !stack.isEmpty { stack.removeLast() }
+            } else {
                 stack.append(component)
             }
         }
-        return stack.joined(separator: "/")
+        return String(decoding: Array(stack.joined(separator: [slash])), as: UTF8.self)
     }
 
     private static func isAlreadyCollapsed(_ path: String) -> Bool {

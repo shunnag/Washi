@@ -28,6 +28,15 @@ final class ContainerPathTests: XCTestCase {
         XCTAssertEqual(try publication.extractText(forSpineIndex: 0), "Percent folder text.")
     }
 
+    func testStructuralSeparatorsPreserveUnicodeFilenames() {
+        let title = "\u{3099}草稿.xhtml"
+        let path = "Text/" + title
+        XCTAssertEqual(ContainerPath.directory(of: path), "Text")
+        XCTAssertEqual(ContainerPath.normalize("Text//" + title), path)
+        XCTAssertEqual(ContainerPath.resolve(base: path, href: "index.xhtml"), "Text/index.xhtml")
+        XCTAssertEqual(ContainerPath.resolve(base: "content.opf", href: "/" + title), title)
+    }
+
     func testResolveRelativeHref() {
         XCTAssertEqual(
             ContainerPath.resolve(base: "OEBPS/package.opf", href: "text/ch1.xhtml"),

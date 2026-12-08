@@ -101,20 +101,17 @@ struct ZipContainerReader: ContainerReader {
 struct FolderContainerReader: ContainerReader {
     let rootURL: URL
     let readStrategy: EPUBReadStrategy
-    /// ルートの実体パスを初期化時に解決して保持し、読み取りごとの symlink 解決を省く。
-    private let resolvedRoot: String
-    private let resolvedRootPrefix: String
-
     init(rootURL: URL, readStrategy: EPUBReadStrategy = .mappedIfSafe) {
         self.rootURL = rootURL
         self.readStrategy = readStrategy
-        let resolved = rootURL.standardizedFileURL.resolvingSymlinksInPath().path
-        self.resolvedRoot = resolved
-        self.resolvedRootPrefix = resolved.hasSuffix("/") ? resolved : resolved + "/"
+    }
+
+    private var resolvedRoot: URL {
+        rootURL.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     var allPaths: [String] {
-        let root = rootURL.standardizedFileURL
+        let root = resolvedRoot
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
@@ -129,38 +126,35 @@ struct FolderContainerReader: ContainerReader {
                 values.isSymbolicLink != true, values.isRegularFile == true
             else { continue }
             let full = url.standardizedFileURL.path
-            if full.hasPrefix(prefix) {
+            if full.utf8.starts(with: prefix.utf8) {
                 // Washi-gc0: read 側で拒否する名前は列挙しない(列挙 = 読み取り可能)。
-                let path = String(full.dropFirst(prefix.count))
+                let path = String(decoding: full.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
                 if ContainerPath.isSafeContainerPath(path) { paths.append(path) }
             }
         }
         return paths.sorted()
     }
 
-    /// パス成分は安全でも、途中のシンボリックリンクが実体をコンテナ外へ
-    /// 逃がしている場合を拒否する(~/.ssh 等をスキームハンドラ経由で
-    /// 読ませない)。実体パスを解決してルート配下であることを検証する
-    private func isInsideContainer(_ url: URL) -> Bool {
-        let resolved = url.standardizedFileURL.resolvingSymlinksInPath().path
-        return resolved == resolvedRoot || resolved.hasPrefix(resolvedRootPrefix)
+    /// 現在のルートを1回解決し、その内側で確認した実体を同じ操作に使う。
+    private func memberURL(_ path: String) -> URL? {
+        guard ContainerPath.isSafeContainerPath(path) else { return nil }
+        let root = resolvedRoot
+        let url = root.appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
+        let rootPath = root.path
+        let memberPath = url.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return memberPath == rootPath || memberPath.utf8.starts(with: prefix.utf8) ? url : nil
     }
 
     func exists(_ path: String) -> Bool {
-        guard ContainerPath.isSafeContainerPath(path) else { return false }
+        guard let url = memberURL(path) else { return false }
         var isDirectory: ObjCBool = false
-        let url = rootURL.appendingPathComponent(path)
-        return isInsideContainer(url)
-            && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
             && !isDirectory.boolValue
     }
 
     func read(_ path: String) throws -> Data {
-        guard ContainerPath.isSafeContainerPath(path) else {
-            throw EPUBError.resourceNotFound(path)
-        }
-        let url = rootURL.appendingPathComponent(path)
-        guard isInsideContainer(url) else {
+        guard let url = memberURL(path) else {
             throw EPUBError.resourceNotFound(path)
         }
         do {
