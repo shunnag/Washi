@@ -39,6 +39,8 @@ extension EPUBReaderView {
             return
         }
         repagination.pendingVisibleLayout = webView != nil
+        // ウインドウから外す前の再ページ割りは破棄し、復帰時の版面でやり直す。
+        cancelScheduledRepagination()
         tearDownOffscreenRenderers()
         // 遅れて届く再生開始の JS 応答も無効化し、非表示中の再生復活を防ぐ。
         pauseMediaOverlay()

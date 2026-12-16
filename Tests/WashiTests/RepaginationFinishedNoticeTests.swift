@@ -13,6 +13,7 @@ import XCTest
 final class RepaginationNoticeSpy: EPUBReaderViewDelegate {
     var events: [String] = []
     var failures: [any Error] = []
+    var onMove: ((EPUBReaderView) -> Void)?
     var onFinish: ((EPUBReaderView) -> Void)?
 
     var finishCount: Int { events.filter { $0 == "finish" }.count }
@@ -21,6 +22,7 @@ final class RepaginationNoticeSpy: EPUBReaderViewDelegate {
     func readerView(_ view: EPUBReaderView, didMoveTo locator: EPUBLocator,
                     pageInItem: Int, pageCountInItem: Int) {
         events.append("move")
+        onMove?(view)
     }
 
     func readerView(_ view: EPUBReaderView, didFailWith error: any Error) {
@@ -184,6 +186,42 @@ final class RepaginationFinishedNoticeTests: XCTestCase {
         XCTAssertEqual(spy.finishCount, 1, "\(spy.events)")
         XCTAssertEqual(spy.moveCount, 0, "同じオプションの再ページ割りが位置を報告した: \(spy.events)")
         XCTAssertTrue(spy.failures.isEmpty, "\(spy.failures)")
+    }
+
+    /// 予約後、実行前にビューを外した場合は、復帰時の再ページ割りだけを通知する。
+    func testDetachBeforeRepaginationNotifiesOnlyAfterReattachment() async throws {
+        makeReader(size: CGSize(width: 480, height: 360))
+        try await open(try pagedBook(), progression: 0.5)
+        view.settings.fontScale = 1.4
+        let work = try XCTUnwrap(view.repagination.repaginateWork)
+        window.contentView = nil
+        await work.value
+        XCTAssertEqual(spy.finishCount, 0, "ウインドウから外れたまま通知された")
+        window.contentView = view
+        await waitForFinishCount(1)
+        await waitForIdle()
+        XCTAssertEqual(spy.finishCount, 1)
+        XCTAssertTrue(spy.failures.isEmpty)
+    }
+
+    /// 再ページ割り中の位置通知から外してすぐ戻す。完了時に window だけを調べると、
+    /// 外す前の処理と復帰後の処理の両方で完了が通知されてしまう。
+    func testReattachDuringPositionReportDiscardsPreviousRepagination() async throws {
+        makeReader(size: CGSize(width: 480, height: 360))
+        try await open(try pagedBook(), progression: 0.5)
+        var detached = false
+        spy.onMove = { [weak self] reader in
+            guard let self, !detached, reader.spineLoad.isSettingUp else { return }
+            detached = true
+            self.window.contentView = nil
+            self.window.contentView = reader
+        }
+        view.settings.fontScale = 1.4
+        await waitForFinishCount(1)
+        await waitForIdle()
+        XCTAssertTrue(detached)
+        XCTAssertEqual(spy.finishCount, 1, "\(spy.events)")
+        XCTAssertTrue(spy.failures.isEmpty)
     }
 
     // MARK: - 通知の中からの操作

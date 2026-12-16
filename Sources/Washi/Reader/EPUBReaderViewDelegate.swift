@@ -217,7 +217,8 @@ public protocol EPUBReaderViewDelegate: AnyObject {
     /// ``readerView(_:didMoveTo:pageInItem:pageCountInItem:)`` で別の項目へ
     /// 移ったら、持っている位置を捨てる。`go(to:)` は移動履歴に積まれる。
     /// 次の場合は呼ばれない。初回の表示そのもの。失敗(``readerView(_:didFailWith:)``
-    /// だけが届く)。章の移動・非表示・`unload()` で取り消された再ページ割り。
+    /// だけが届く)。章の移動・非表示・ウインドウからの取り外し・`unload()` で
+    /// 取り消された再ページ割り。
     /// 配色だけの変更や、寸法が変わらないレイアウトのやり直しのように、
     /// 再ページ割りが要らない変更。WebView を作り直す設定
     /// (`allowsScriptedContent`・`allowsMediaAutoplay`)の変更(同じ代入に組版の
@@ -241,13 +242,14 @@ public protocol EPUBReaderViewDelegate: AnyObject {
     /// the host holds a position to return to, and discard that position if
     /// ``readerView(_:didMoveTo:pageInItem:pageCountInItem:)`` reports another
     /// item while waiting. `go(to:)` adds an entry to the navigation history.
-    /// Not called for the initial display itself; when setup fails (only
-    /// ``readerView(_:didFailWith:)`` is sent); for a repagination cancelled by a
-    /// chapter change, hiding, or `unload()`; for changes that need no
-    /// repagination, such as a color-only change or a layout pass that keeps the
-    /// same size; or for changes to settings that rebuild the web view
-    /// (`allowsScriptedContent`, `allowsMediaAutoplay`), which reload the item
-    /// and send only didMoveTo even when the same assignment changes the layout.
+    /// The initial display itself does not trigger this callback. If setup fails,
+    /// only ``readerView(_:didFailWith:)`` is sent. A chapter change, hiding
+    /// the view, removing it from its window, or calling `unload()` cancels
+    /// pending repagination without sending this callback.
+    /// A color-only change or a layout pass at the same size needs no
+    /// repagination. Settings that rebuild the web view (`allowsScriptedContent`,
+    /// `allowsMediaAutoplay`) reload the item and send only didMoveTo even
+    /// when the same assignment changes the layout.
     /// For fixed-layout items it is called only when a layout-affecting setting
     /// changes while the view is visible.
     /// In paginated display of a reflowable item, when the repagination reports
