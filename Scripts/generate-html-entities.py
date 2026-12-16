@@ -94,7 +94,7 @@ def main(argv=None):
                 return 1
             print(f"一致: {output}({len(entity_rows(entities)):,} 名)")
             return 0
-        output.write_text(generated, encoding="utf-8", newline="\n")
+        output.write_bytes(generated.encode("utf-8"))
         print(f"生成: {output}({len(entity_rows(entities)):,} 名)")
         return 0
     except (OSError, ValueError, KeyError, TypeError) as error:

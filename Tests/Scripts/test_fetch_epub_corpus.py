@@ -212,7 +212,9 @@ class FetchEPUBCorpusTests(unittest.TestCase):
             data = bytearray(self.original.read_bytes())
             struct.pack_into("<H", data, 8, zipfile.ZIP_DEFLATED)
             local.write_bytes(bytes(data))
-            self.assertEqual(fetch_epub_corpus.content_digest(local), self.book["contentSHA256"])
+            # zipfile の版によっては圧縮方式の不一致を読み出し時点で拒否する。
+            # 内容ダイジェストの取得可否によらず、OCF の判定と取得結果を確認する。
+            self.assertFalse(fetch_epub_corpus.has_ocf_mimetype(local))
             self.assert_rejected(local, destination="local")
         # 拡張フィールドは内容ダイジェストに入らないが、OCF は mimetype に禁じる
         with self.subTest("extra field"):
