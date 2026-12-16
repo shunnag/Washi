@@ -357,6 +357,15 @@ extension EPUBReaderView {
             guard generation == spineLoadGeneration,
                   webView === self.webView else { return }
             await revealAfterSetup(webView: webView, generation: generation)
+            // 再ページ割りの完了は、表示を戻した後にホストへ知らせる(初回の setup では
+            // 出さない)。ここでは読み込み中の gate は解けているが isSettingUp は立った
+            // ままなので、ホストの go(to:) はそのまま着地へ進み、組版に効く設定の代入は
+            // pendingRepaginate になって defer が繰り越す。下の guard は、revealAfterSetup の
+            // await の間に取り消し・別の項目への移動があった場合のためのもの
+            guard preserveProgression, !Task.isCancelled,
+                  generation == spineLoadGeneration,
+                  webView === self.webView else { return }
+            delegate?.readerViewDidFinishRepagination(self)
         } catch {
             guard !Task.isCancelled else { return }
             // 古い文書の JS 失敗で新しい文書の読み込み状態を壊さない

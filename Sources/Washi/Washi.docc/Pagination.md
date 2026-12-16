@@ -190,33 +190,47 @@ rasterization. Both default to ``EPUBOffscreenEnergyPolicy/unrestricted``: no
 system-state reads, additional waits, or start deferrals. Existing hosts retain
 their work ordering, notifications, and resource lifetime.
 
-``EPUBOffscreenEnergyPolicy/followSystem`` を選ぶと、低電力モードが有効か、熱状態が
-`serious` / `critical` の間、census が WebKit で読み込む spine 項目とサムネイルのジョブの
-開始前にそれぞれ 50 ms 待機します(固定レイアウトや欠損の項目は読み込まないので待機しません)。
-100 項目でも追加は 5 秒に収まる小さな間隔で CPU を休ませます(消費電力の低減量を
-保証するものではありません)。未開始の census は熱状態が `critical` の間 1 秒ごとに
-状態を再確認し、critical を脱するか方針が戻るまで開始を延期します。進行中の census は
-項目ごとの待機だけを追加し、途中結果の再開も未計測項目から同じように行います。
-方針の変更は以後の項目・ジョブと開始再確認に反映され、現在の項目の計算を中断しません。
-キャンセルと無効化は延期中にも適用されます。
+``EPUBOffscreenEnergyPolicy/followSystem`` を選ぶと、低電力モードが有効な間、または
+熱状態が `serious` / `critical` の間、census は WebKit で読み込む各 spine 項目の
+開始前に 50 ms 待機します。WebKit を使わずにページ数が決まる項目は待機しません。
+サムネイルはジョブごとに開始前に 50 ms 待機します。
+
+census は通常、残りの作業量やメモリの状況に応じて最大 4 つの WebKit ホストで
+並列に計測します。上記の省電力条件では 1 つのホストだけが新しい項目を引き受けます。
+ほかのホストは処理中の項目を終えてから停止します。100 項目すべてで待機する場合、
+指定する待機時間の合計は 5 秒です。直列化などの影響で、完了までの時間は 5 秒を
+超えて延びることがあります。平均 CPU 使用率が下がっても、合計 CPU 時間や
+消費エネルギーが減るとは限りません。
+
+未開始の census は熱状態が `critical` の間、1 秒ごとに状態を再確認し、熱状態が
+改善するか方針が変わるまで開始を延期します。途中から再開する場合、計測済みの
+項目は待機も計測もしません。方針の変更は次の項目・ジョブと開始前の再確認から
+反映され、処理中の項目は中断しません。延期中もキャンセルと無効化が有効です。
 
 With ``EPUBOffscreenEnergyPolicy/followSystem``, Low Power Mode or a `serious` /
-`critical` thermal state adds a 50 ms wait before each spine item loaded in
-WebKit by the census and before each thumbnail job (fixed-layout and missing
-items load nothing and are not paused). This small interval adds only five
-seconds for 100 items while giving the CPU a break; it does not guarantee a
-measured energy saving. A census that has not started rechecks a `critical`
-thermal state every second and defers its start until the state improves or
-the policy changes. A running census only adds per-item waits; resumed
-measurements pace only their unmeasured items. Policy changes apply to
-subsequent items, jobs, and start rechecks, without interrupting computation of
-the current item. Cancellation and invalidation also apply during deferral.
+`critical` thermal state adds a 50 ms pause before each spine item the census
+loads in WebKit. Items counted without WebKit incur no pause. Each thumbnail
+job also pauses for 50 ms before it starts.
+
+The census normally uses up to four WebKit hosts, depending on the remaining
+work and available memory. Under these power or thermal conditions, only one
+host takes new items. The other hosts finish their current items and stop.
+For 100 items that each require a pause, the requested delays total five
+seconds. The pauses and reduced concurrency together can add more than
+five seconds to the elapsed time. Lower average CPU usage does not guarantee
+lower total CPU time or energy consumption.
+
+A census that has not started rechecks a `critical` thermal state every
+second and defers its start until the state improves or the policy changes.
+A resumed census skips items already measured, including their pauses.
+Policy changes apply to subsequent items, jobs, and start checks. They leave
+work in progress uninterrupted. Cancellation and invalidation remain
+effective during deferral.
 
 待機は常に `.userInitiated` の処理内で行い、WebKit を駆動する QoS は下げません。
-方針が変えるのは開始時刻だけです。ページ数、描画寸法、メトリクスの `cacheKey` と
-`paginationVersion`(5)、census レコードの互換性は変わりません。
+ページ数、描画寸法、メトリクスの `cacheKey` と `paginationVersion`(5)、
+census レコードの互換性は変わりません。
 
-Waits stay inside `.userInitiated` work; the QoS driving WebKit is never lowered.
-The policy changes only when work starts. Page counts, render dimensions,
-metrics `cacheKey` and `paginationVersion` (5), and census-record compatibility
-remain unchanged.
+The waits keep the `.userInitiated` priority used to drive WebKit.
+Page counts, render dimensions, metrics `cacheKey` and `paginationVersion` (5),
+and census-record compatibility remain unchanged.

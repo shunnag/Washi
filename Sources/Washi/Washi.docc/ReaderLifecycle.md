@@ -12,6 +12,7 @@ page is visible. Observe position and error callbacks on ``EPUBReaderViewDelegat
 | 描画開始 / Start rendering | `reader.load(publication:at:)`。同期的に完了を返す API ではない / Does not await rendering |
 | 表示位置確定 / Position settled | `readerView(_:didMoveTo:pageInItem:pageCountInItem:)` |
 | 描画失敗 / Rendering failed | `readerView(_:didFailWith:)` |
+| 再ページ割り完了 / Repagination finished | `readerViewDidFinishRepagination`(リサイズ・組版の設定変更・再表示の後 / After a resize, a layout-affecting settings change, or reappearing) |
 | 全文ページ数 / Whole-book page count | `readerViewDidUpdatePageCensus` と `censusTotalPages` |
 | 終了 / Close | 呼び出し側のタスクをキャンセル後に `reader.unload()` / Cancel host tasks, then unload |
 
