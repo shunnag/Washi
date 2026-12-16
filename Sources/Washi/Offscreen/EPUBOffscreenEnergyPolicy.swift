@@ -6,16 +6,14 @@ import Foundation
 /// Energy policy for offscreen WebKit work (the pagination census, screen
 /// thumbnails and the fixed-layout rendering they delegate to).
 ///
-/// 既定の ``unrestricted`` は従来どおり制限なしで、``followSystem`` を選ぶと
-/// 低電力モードや熱状態の上昇に応じて処理の間に短い休止を入れる。方針で変わるのは
-/// 処理を**いつ**行うかだけで、ページ数や画像は変わらない。
-/// ``EPUBReaderView/offscreenEnergyPolicy`` と
+/// 既定の ``unrestricted`` は追加の待機を行わない。``followSystem`` は
+/// 低電力モードや熱状態に応じて処理の間に休止を入れ、census の並列度を制限する。
+/// ページ数や画像は変わらない。``EPUBReaderView/offscreenEnergyPolicy`` と
 /// ``EPUBScreenAtlas/offscreenEnergyPolicy`` で設定する。
 ///
-/// The default ``unrestricted`` behaves exactly as before; ``followSystem``
-/// inserts short pauses between work items while Low Power Mode is on or the
-/// thermal state is elevated. The policy only changes *when* the work runs,
-/// never the page counts or images it produces. Set it through
+/// The default ``unrestricted`` adds no pauses. Depending on Low Power Mode
+/// and thermal state, ``followSystem`` pauses between jobs and limits census
+/// concurrency. Page counts and images stay the same. Set the policy through
 /// ``EPUBReaderView/offscreenEnergyPolicy`` and
 /// ``EPUBScreenAtlas/offscreenEnergyPolicy``.
 public struct EPUBOffscreenEnergyPolicy: Sendable, Hashable {
@@ -36,22 +34,26 @@ public struct EPUBOffscreenEnergyPolicy: Sendable, Hashable {
 
     /// 低電力モードが有効か、熱状態が `.serious` / `.critical` のとき、census で
     /// WebKit に読み込む spine 項目とサムネイルのジョブの前に 50 ms の休止を入れる。
+    /// census では 1 つのホストだけが新しい項目を引き受け、ほかのホストは処理中の
+    /// 項目を終えて停止する。所要時間は待機時間の合計を超えて延びることがあり、
+    /// 消費エネルギーの低減は保証しない。
     /// 熱状態が `.critical` の間は、まだ始めていない census を始めずに回復を待つ。
     /// 処理の優先度は下げない。実行中に方針を変えると次の項目/ジョブから反映される。
     ///
     /// Pauses 50 ms before each census spine item loaded in WebKit and each
     /// thumbnail job while Low Power Mode is enabled or the thermal state is
-    /// `.serious` / `.critical`, and holds a census that has not started yet
-    /// while the thermal state is `.critical`. The task priority is never
-    /// lowered. Changing the policy at run time applies from the next item or
-    /// job.
+    /// `.serious` / `.critical`. Only one census host takes new items. Other
+    /// hosts finish their current items and stop. Elapsed time can increase
+    /// by more than the sum of the pauses. Energy savings are not guaranteed.
+    /// A `.critical` thermal state also defers the start of a new census.
+    /// Task priority stays the same. A policy change applies from the next
+    /// item or job.
     public static let followSystem = EPUBOffscreenEnergyPolicy(mode: .followSystem)
 }
 
 extension EPUBOffscreenEnergyPolicy {
-    /// 省エネ時に項目/ジョブの前へ入れる休止。census の 1 項目は読み込みと setup で
-    /// 概ね 100〜300 ms なので、50 ms なら総時間は 2〜3 割伸びる程度で CPU の
-    /// 稼働率は目に見えて下がる(秒単位にすると大きい本の census が終わらなくなる)。
+    /// 省エネ時に項目・ジョブの前へ入れる休止。census の並列度は
+    /// CensusConcurrency.workerCount が別途制限する。
     static let conservingPause: Duration = .milliseconds(50)
 
     /// `.critical` の間、census を始めてよいかを確認し直す間隔。
