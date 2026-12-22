@@ -75,6 +75,18 @@ public final class EPUBReaderView: NSView {
     /// is never modified and overlapping ranges do not nest elements.
     /// Anchors are extracted-text UTF-16 ranges, so they survive font-size,
     /// viewport and theme changes.
+    ///
+    /// 一覧はホストが持ち、開いている本とは結び付かない。`unload()` は一覧を
+    /// 空にするが、本を開いたまま `load(publication:at:)` で別の本へ替えても
+    /// 一覧は残り、前の本の範囲が新しい本に描かれうる。`load` で本を替える
+    /// ホストは、一覧も差し替える。読み込みの前に設定した一覧は、章の
+    /// 読み込みが終わり次第描かれる。
+    ///
+    /// The list belongs to the host and is not tied to a publication.
+    /// `unload()` clears it, but `load(publication:at:)` over an open book keeps
+    /// it, so ranges of the previous book may be drawn in the new one. A host
+    /// that switches books with `load` must replace the list. A list assigned
+    /// before a load is drawn as soon as the chapter is loaded.
     public var highlights: [EPUBHighlight] = [] {
         didSet {
             guard highlights != oldValue else { return }
