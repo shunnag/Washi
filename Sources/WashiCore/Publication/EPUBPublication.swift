@@ -52,8 +52,6 @@ public final class EPUBPublication: Sendable {
     let manifestByPath: [String: ManifestItem]
     /// cooViewer-oxr.8: 目次解決を呼び出しごとの spine 線形走査にしない。
     package let spineIndexByContainerPath: [String: Int]
-    /// cooViewer-oxr.8: NCX 補完時は toc と nav 補助一覧の基準文書が異なる。
-    let tocBasePath: String
     let indexedTOC: [IndexedTOCEntry]
     /// 本文の UTF-8 データを最大 32 MiB、件数は spine 全体を収める枠で FIFO 保持する。
     let extractedTextCache: ExtractedTextCache
@@ -227,7 +225,6 @@ public final class EPUBPublication: Sendable {
            let parsed = try? NavigationDocumentParser.parse(data: data, at: navPath) {
             navigation = parsed
         }
-        var tocBasePath = navigation.basePath
         if navigation.toc.isEmpty {
             let declaredNCX = package.spine.tocItemID
                 .flatMap { package.manifestByID[$0] }
@@ -240,7 +237,6 @@ public final class EPUBPublication: Sendable {
                reader.exists(ncxPath),
                let data = try optionalContainerData(reader, at: ncxPath),
                let ncx = try? NCXParser.parse(data: data, at: ncxPath) {
-                tocBasePath = ncx.basePath
                 if navigation.basePath.isEmpty {
                     navigation = ncx
                 } else {
@@ -252,14 +248,12 @@ public final class EPUBPublication: Sendable {
                         navigation.pageList = Self.rootRelativeNavigationItems(
                             ncx.pageList, sourceBasePath: ncx.basePath)
                     }
-                    tocBasePath = navigation.basePath
                 }
             }
         }
         self.navigation = navigation
-        self.tocBasePath = tocBasePath
         self.indexedTOC = Self.indexTOC(
-            navigation.toc, basePath: tocBasePath,
+            navigation.toc, basePath: navigation.basePath,
             spineIndexByContainerPath: spineIndexByContainerPath)
         // 全項目の順走査で次に必要な本文を件数だけで追い出さない。
         // 空章の管理件数は有限のまま、保持本文の安全上限は引き続き 32 MiB とする。

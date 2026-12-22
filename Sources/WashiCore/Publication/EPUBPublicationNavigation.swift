@@ -3,7 +3,6 @@ import Foundation
 // cooViewer-oxr.8: 目次は文書順を保ったまま一度だけ spine 位置へ写像する。
 struct IndexedTOCEntry: Sendable {
     let spineIndex: Int
-    let depth: Int
     let title: String
 }
 
@@ -69,18 +68,11 @@ extension EPUBPublication {
     public func spineIndex(forHref href: String) -> Int? {
         let withoutFragment = href.split(separator: "#", maxSplits: 1,
                                          omittingEmptySubsequences: false)[0]
-        let bases = tocBasePath == navigation.basePath
-            ? [tocBasePath] : [tocBasePath, navigation.basePath]
-        // cooViewer-oxr.9: NCX の toc と nav の補助一覧を併用する場合は、
-        // それぞれの基準パスを定数個だけ試す。
-        for basePath in bases {
-            if let path = ContainerPath.resolve(
-                base: basePath, href: String(withoutFragment)),
-               let index = spineIndexByContainerPath[path] {
-                return index
-            }
-        }
-        return nil
+        // cooViewer-oxr.9: NCX から補った項目は、開くときにコンテナルート相対へ
+        // 直してある(rootRelativeNavigationItems)ので、基準は 1 つでよい。
+        guard let path = ContainerPath.resolve(
+            base: navigation.basePath, href: String(withoutFragment)) else { return nil }
+        return spineIndexByContainerPath[path]
     }
 
     /// コンテナ内パスから、読む順序でのインデックスを得る(spine にないパスは nil)。
@@ -117,20 +109,18 @@ extension EPUBPublication {
     /// cooViewer-oxr.8: 深さ優先の文書順を崩さず、href を O(1) の索引で写像する。
     static func indexTOC(
         _ items: [EPUBNavItem], basePath: String,
-        spineIndexByContainerPath: [String: Int], depth: Int = 0
+        spineIndexByContainerPath: [String: Int]
     ) -> [IndexedTOCEntry] {
         var result: [IndexedTOCEntry] = []
         for item in items {
             if let href = item.href,
                let path = ContainerPath.resolve(base: basePath, href: href),
                let spineIndex = spineIndexByContainerPath[path] {
-                result.append(IndexedTOCEntry(
-                    spineIndex: spineIndex, depth: depth, title: item.title))
+                result.append(IndexedTOCEntry(spineIndex: spineIndex, title: item.title))
             }
             result.append(contentsOf: indexTOC(
                 item.children, basePath: basePath,
-                spineIndexByContainerPath: spineIndexByContainerPath,
-                depth: depth + 1))
+                spineIndexByContainerPath: spineIndexByContainerPath))
         }
         return result
     }

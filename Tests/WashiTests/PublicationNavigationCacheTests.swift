@@ -71,6 +71,12 @@ final class PublicationNavigationCacheTests: XCTestCase {
         XCTAssertEqual(publication.spineIndex(
             forNavItem: try XCTUnwrap(publication.navigation.pageList.first)), 0)
         XCTAssertEqual(publication.chapterTitle(forSpineIndex: 0), "NCX 第一章")
+        // Washi-6ui: 別の階層にある NCX の項目も nav の項目も、同じ基準で解決できる。
+        // NCX に書かれた形のままの href は nav の階層からは解決できない
+        XCTAssertEqual(publication.navigation.basePath, "OEBPS/navigation/nav.xhtml")
+        XCTAssertEqual(publication.spineIndex(forHref: "/OEBPS/text/ch1.xhtml#section"), 0)
+        XCTAssertEqual(publication.spineIndex(forHref: "../text/ch1.xhtml#page1"), 0)
+        XCTAssertNil(publication.spineIndex(forHref: "text/ch1.xhtml"))
     }
 
     func testNCXPageListFillsEmptyNavPageList() throws {
