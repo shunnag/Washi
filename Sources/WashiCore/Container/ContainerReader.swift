@@ -9,6 +9,13 @@ protocol ContainerReader: Sendable {
     func read(_ path: String) throws -> Data
     /// コンテナ内の全ファイルパス(ディレクトリ除く)
     var allPaths: [String] { get }
+    /// 展開せずに分かる、`read` が返すはずのバイト数。宣言サイズを持たない
+    /// コンテナ(フォルダなど)・読めないパスでは nil
+    func declaredSize(_ path: String) -> UInt64?
+}
+
+extension ContainerReader {
+    func declaredSize(_ path: String) -> UInt64? { nil }
 }
 
 /// ZIP(.epub ファイル)のコンテナ
@@ -73,8 +80,15 @@ struct ZipContainerReader: ContainerReader {
         ContainerPath.isSafeContainerPath(path) && entryName(for: path) != nil
     }
 
+    /// 中央ディレクトリの宣言サイズ。`read` と同じパスの検査と名前の解決を通す
+    func declaredSize(_ path: String) -> UInt64? {
+        guard ContainerPath.isSafeContainerPath(path), let name = entryName(for: path)
+        else { return nil }
+        return archive.info(for: name)?.uncompressedSize
+    }
+
     /// 安全なコンテナパスに対応する実際のエントリ名(別名を含む)
-    func entryName(for path: String) -> String? {
+    private func entryName(for path: String) -> String? {
         if archive.contains(path) { return path }
         return prefixedAliases[path]
     }
@@ -246,13 +260,11 @@ struct RescuingContainerReader: ContainerReader {
         }
     }
 
-    let base: any ContainerReader
+    private let base: any ContainerReader
     /// 全エントリが共有する余分な先頭ディレクトリ("book/" 等。無ければ空)
-    let rootPrefix: String
-    private let lazyCaseInsensitiveIndex: LazyCaseInsensitiveIndex
-
+    private let rootPrefix: String
     /// 小文字化したパス → 実際のパス(一意に定まるものだけ。初回の救済時に構築)
-    var caseInsensitiveIndex: [String: String] { lazyCaseInsensitiveIndex.table }
+    private let lazyCaseInsensitiveIndex: LazyCaseInsensitiveIndex
 
     init(base: any ContainerReader) {
         self.base = base
@@ -293,6 +305,12 @@ struct RescuingContainerReader: ContainerReader {
     }
 
     func exists(_ path: String) -> Bool { resolve(path) != nil }
+
+    /// 大きさを調べるパスと読むパスが食い違わないよう、`read` と同じ解決を使う
+    /// (完全一致で抜けるので、通常の本では小文字索引を起こさない)
+    func declaredSize(_ path: String) -> UInt64? {
+        resolve(path).flatMap { base.declaredSize($0) }
+    }
 
     func read(_ path: String) throws -> Data {
         guard let resolved = resolve(path) else {

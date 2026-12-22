@@ -196,33 +196,12 @@ extension EPUBPublication {
         return info
     }
 
-    /// ContainerReader の公開面を増やさず、ZIP は展開前に中央ディレクトリを参照する。
-    /// 救済パスも read と同じ優先順(完全一致・ルート接頭辞・大小文字違い)で調べる。
-    /// フォルダや独自 ContainerReader では宣言サイズが無いため nil を返す
-    /// (固定レイアウトの寸法予算と、朗読音声の展開前の上限検査で共有する)。
+    /// 展開せずに分かるリソースの大きさ。どのエントリを指すか(救済を含む)は、
+    /// 読み取りと同じくコンテナが決める。フォルダや独自 ContainerReader では
+    /// 宣言サイズが無いため nil を返す(固定レイアウトの寸法予算と、朗読音声の
+    /// 展開前の上限検査で共有する)。
     package func declaredResourceSize(at path: String) -> UInt64? {
-        guard let reader = container.reader as? RescuingContainerReader,
-              let zip = reader.base as? ZipContainerReader else { return nil }
-        func size(for candidate: String) -> UInt64? {
-            guard let entry = zip.entryName(for: candidate),
-                  let info = zip.archive.info(for: entry) else { return nil }
-            return info.uncompressedSize
-        }
-        // 完全一致を先に試し、通常の本では遅延構築の小文字索引を起こさない。
-        if let found = size(for: path) { return found }
-        if !reader.rootPrefix.isEmpty, let found = size(for: reader.rootPrefix + path) {
-            return found
-        }
-        let index = reader.caseInsensitiveIndex
-        if let match = index[path.lowercased()], let found = size(for: match) {
-            return found
-        }
-        if !reader.rootPrefix.isEmpty,
-           let match = index[(reader.rootPrefix + path).lowercased()],
-           let found = size(for: match) {
-            return found
-        }
-        return nil
+        container.reader.declaredSize(path)
     }
 
     private func uncachedFixedLayoutInfo(forSpineIndex index: Int,

@@ -64,6 +64,63 @@ final class ContainerRescueTests: XCTestCase {
         XCTAssertEqual(String(data: css.data, encoding: .utf8), "body{color:#000}")
     }
 
+    /// Washi-6ui: 展開前に調べる大きさは、読み取りと同じエントリのもの。
+    /// どの救済を通っても読み取ったバイト数と一致し、読めないパスでは nil になる。
+    func testDeclaredSizeFollowsTheSameResolutionAsRead() throws {
+        func book(prefix: String, extra: [(name: String, data: Data)] = []) throws -> EPUBPublication {
+            try EPUBPublication(
+                data: ZipBuilder.build(entries(prefix: prefix) + extra, method: 8),
+                displayURL: URL(fileURLWithPath: "/tmp/rescue-declared-size.epub"))
+        }
+        for (label, prefix, path) in [
+            ("完全一致", "", "OEBPS/style.css"),
+            ("大文字小文字", "", "oebps/STYLE.css"),
+            ("ルート接頭辞", "わたしの本/", "OEBPS/style.css"),
+            ("ルート接頭辞と大文字小文字", "Book/", "oebps/STYLE.css"),
+            ("先頭の ./", "./", "OEBPS/style.css"),
+        ] {
+            let publication = try book(prefix: prefix)
+            let data = try publication.resource(at: path).data
+            XCTAssertEqual(data, Data("body{color:#000}".utf8), label)
+            XCTAssertEqual(publication.declaredResourceSize(at: path), UInt64(data.count), label)
+        }
+
+        // 大文字小文字だけが違う候補が複数あれば、読み取りも大きさもどれも選ばない
+        let ambiguous = try book(prefix: "", extra: [
+            ("OEBPS/twin.txt", Data("a".utf8)), ("OEBPS/TWIN.txt", Data("bb".utf8)),
+        ])
+        XCTAssertThrowsError(try ambiguous.resource(at: "OEBPS/Twin.txt"))
+        XCTAssertNil(ambiguous.declaredResourceSize(at: "OEBPS/Twin.txt"))
+        XCTAssertNil(ambiguous.declaredResourceSize(at: "OEBPS/missing.txt"))
+    }
+
+    /// Washi-6ui: 読み取りが拒否する名前のエントリは、大きさも答えない。
+    /// 宣言サイズを持たないフォルダは常に nil。
+    func testDeclaredSizeIsNilWhereReadIsRefusedOrHasNoDeclaration() throws {
+        let reader = ZipContainerReader(archive: try ZipArchive(data: ZipBuilder.build([
+            ("../escape.txt", Data("escape".utf8)), ("/rooted.txt", Data("rooted".utf8)),
+            ("folder/", Data()),
+        ])))
+        for path in ["../escape.txt", "/rooted.txt", "folder/", ""] {
+            XCTAssertNil(reader.declaredSize(path), path)
+            XCTAssertThrowsError(try reader.read(path), path)
+        }
+        XCTAssertEqual(reader.declaredSize("rooted.txt"), 6)
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("washi-declared-size-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for entry in entries() {
+            let url = root.appendingPathComponent(entry.name)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try entry.data.write(to: url)
+        }
+        let folder = try EPUBPublication(url: root)
+        XCTAssertNoThrow(try folder.resource(at: "OEBPS/style.css"))
+        XCTAssertNil(folder.declaredResourceSize(at: "OEBPS/style.css"))
+    }
+
     /// 旧 Windows ツールの \ 区切り(/ を含まない名前だけ直す)
     func testBackslashSeparatorsAreNormalized() throws {
         var raw = entries()
