@@ -70,9 +70,14 @@ extension EPUBReaderView {
                         : settings.insets
     }
 
-    /// 見開き判定は現在 itemref の実効 rendition:spread を含む画面計画へ一本化する
-    private var isSpread: Bool {
-        currentScreenMetrics.pagesPerScreen == 2
+    /// 現在の項目を見開きで計画するか。currentScreenMetrics.pagesPerScreen == 2 と同じ値で、
+    /// 渡す値も screenMetrics(for:spineIndex:) と揃える(flow は降格を含む effectiveFlow
+    /// ではなく renderingFlow)
+    var isSpread: Bool {
+        EPUBScreenMetrics.plannedSpread(
+            viewportSize: bounds.size, settings: settings,
+            renditionSpread: effectiveSpread(forSpineIndex: currentSpineIndex),
+            flow: publication?.renderingFlow(at: currentSpineIndex) ?? .auto)
     }
 
     /// 現在のネイティブ余白の内側にある本文ページ領域。

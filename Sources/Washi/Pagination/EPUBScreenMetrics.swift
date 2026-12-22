@@ -86,9 +86,9 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
         // 見開き判定は基準余白(insets)の内容幅で行う。モード別余白
         // (spreadInsets)を入れても見開き/単ページの切替閾値が揺れないように
         let base = settings.insets
-        let usesSpread = !Self.isScrolled(renditionFlow) && Self.plansSpread(
+        let usesSpread = Self.plannedSpread(
             viewportSize: viewportSize, settings: settings,
-            renditionSpread: renditionSpread)
+            renditionSpread: renditionSpread, flow: renditionFlow)
         // 実際の内容寸法は、そのモードの余白で算出(見開きは spreadInsets が
         // あればそちら、無ければ insets)
         let active = usesSpread ? (settings.spreadInsets ?? base) : base
@@ -112,6 +112,15 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
         self.defaultFontCSS = defaultFontCSS
         self.renditionSpread = renditionSpread
         self.renditionFlow = renditionFlow
+    }
+
+    /// この画面を見開きで計画するか。`pagesPerScreen == 2` と同じ値を、CSS を含む
+    /// メトリクスを組み立てずに求める。リーダーは余白の選択のためにレイアウトや
+    /// 柱の更新のたびに尋ねるので、判定だけを切り出してある(Washi-6ui)
+    static func plannedSpread(viewportSize: CGSize, settings: EPUBReaderSettings,
+                              renditionSpread: RenditionSpread, flow: RenditionFlow) -> Bool {
+        !isScrolled(flow) && plansSpread(
+            viewportSize: viewportSize, settings: settings, renditionSpread: renditionSpread)
     }
 
     /// 基準余白後の内容幅と viewport の向きから見開きを計画する

@@ -110,6 +110,46 @@ final class ReaderViewSpreadSetupTests: XCTestCase {
         XCTAssertEqual(view.plannedPagesPerScreen, 1)
     }
 
+    /// Washi-6ui: 余白・本文領域・計画ページ数が、項目ごとの spread と flow を含む画面計画と
+    /// 一致する(判定だけを切り出した経路が screenMetrics(for:spineIndex:) からずれない)
+    func testActiveInsetsAndContentFrameFollowScreenMetrics() throws {
+        let overrides = [
+            "", "rendition:spread-none", "rendition:spread-both", "rendition:spread-landscape",
+            "rendition:flow-scrolled-doc", "rendition:flow-scrolled-continuous",
+            "rendition:spread-both rendition:flow-scrolled-doc", "rendition:flow-paginated",
+        ]
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        defer { view.unload() }
+        var settings = EPUBReaderSettings()
+        settings.insets = EPUBReaderInsets(top: 11, left: 31, bottom: 13, right: 37)
+        settings.spreadInsets = EPUBReaderInsets(top: 17, left: 91, bottom: 19, right: 97)
+        var planned: Set<Int> = []
+        for flow in ["auto", "scrolled-doc"] {
+            view.load(publication: try scrollPublication(
+                flow: flow, modes: overrides.map { _ in "horizontal-tb" }, overrides: overrides))
+            for columnMode in [EPUBColumnMode.auto, .single, .double] {
+                settings.columnMode = columnMode
+                view.settings = settings
+                for size in [NSSize(width: 600, height: 900), NSSize(width: 800, height: 1_000),
+                             NSSize(width: 1_200, height: 700)] {
+                    view.setFrameSize(size)
+                    for index in overrides.indices {
+                        view.currentSpineIndex = index
+                        let metrics = view.screenMetrics(for: view.settings, spineIndex: index)
+                        let context = "\(flow) \(columnMode) \(size) \(overrides[index])"
+                        XCTAssertEqual(view.plannedPagesPerScreen, metrics.pagesPerScreen, context)
+                        XCTAssertEqual(view.activeInsets,
+                                       metrics.pagesPerScreen == 2
+                                           ? settings.spreadInsets : settings.insets, context)
+                        XCTAssertEqual(view.contentFrame.size, metrics.contentSize, context)
+                        planned.insert(metrics.pagesPerScreen)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(planned, [1, 2])
+    }
+
     /// cooViewer-oxr.51: 単ページ override の spine を直接開く場合、旧項目の
     /// 見開き余白を WebView の初期フレームへ残さない。
     func testSpineTransitionUpdatesFrameForItemSpreadInsets() throws {

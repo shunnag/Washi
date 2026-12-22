@@ -169,7 +169,7 @@ extension EPUBReaderView {
     /// single-image item resolves to 1 at run time, but this is the planned
     /// value for "what a reflowable text item would be").
     public var plannedPagesPerScreen: Int {
-        currentScreenMetrics.pagesPerScreen
+        isSpread ? 2 : 1
     }
 
     /// 画面計画を単ページと見開きの間で切り替える。``pagesPerScreen`` と
