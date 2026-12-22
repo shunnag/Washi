@@ -408,6 +408,7 @@ extension EPUBReaderView {
             spineLoad.documentHasHighlights = false
             applyPendingTargetAfterSetup()
         }
+        // 再ページ割りの経路では通常もう false(読み込み中は予約を見送る)。取り残しへの保険
         spineLoad.isLoadingSpineItem = false
         spineLoad.pendingTarget = .start
         // cooViewer-oxr.46 C40: ページ割りが決まった後に描き直す
