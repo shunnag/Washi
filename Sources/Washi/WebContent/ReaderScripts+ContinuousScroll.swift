@@ -60,10 +60,9 @@ extension ReaderScripts {
             return { x: bounds.left + rect.x * item.scale, y: bounds.top + rect.y * item.scale,
                      w: rect.w * item.scale, h: rect.h * item.scale };
         }
-        // DOMRect を素の { x, y, w, h } に写す(pageScript の plainRect と同じ形)。
-        function plainRect(rect) {
-            return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
-        }
+
+        \#(rectScript)
+
         function sync(shouldReport = true) {
             if (!ready || syncing) { return; }
             syncing = true;
@@ -359,7 +358,7 @@ extension ReaderScripts {
             if (!item.roll) { return item.child.showFragment(id); }
             const target = item.frame.contentDocument.getElementById(id)
                 || Array.from(item.frame.contentDocument.getElementsByName(id))[0];
-            const rect = target && (target.getClientRects()[0] || target.getBoundingClientRect());
+            const rect = target && firstRect(target);
             return scrollTo(item.start + (rect ? rect.y * item.scale : 0), item);
         };
         api.mediaOverlayHighlight = async function (id, cls) {

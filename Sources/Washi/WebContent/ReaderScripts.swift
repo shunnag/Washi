@@ -42,6 +42,20 @@ enum ReaderScripts {
         }
     """#
 
+    // 両方の注入スクリプトが使う矩形の読み取り(Washi-6ui)。
+    static let rectScript = #"""
+        // DOMRect を native へ渡す素の { x, y, w, h } に写す。
+        function plainRect(rect) {
+            return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+        }
+
+        // 先頭断片の矩形。ページをまたぐ要素の結合矩形は全断片を覆い、冒頭の位置を
+        // 表さない(cooViewer-oxr.5)。断片が無ければ結合矩形で代える。
+        function firstRect(el) {
+            return el.getClientRects()[0] || el.getBoundingClientRect();
+        }
+    """#
+
     /// atDocumentStart で washi コンテンツワールドへ入れる本体スクリプト。
     /// 本の JS(scripted コンテンツ)からは見えない・触れない
     static let pageScript = #"""
@@ -406,8 +420,12 @@ enum ReaderScripts {
             return axisIsX() ? r.clientWidth : r.clientHeight;
         }
 
+        function maxScroll() {
+            return Math.max(0, scrollExtent() - clientExtent());
+        }
+
         function clampScroll(offset) {
-            const max = Math.max(0, scrollExtent() - clientExtent());
+            const max = maxScroll();
             // cooViewer-oxr.1: vrl 見開きは page0DocStart = rect.left + scrollX
             // で校正した右起点から後続ページへ scrollX が負方向に進むため、
             // 到達範囲も [-max, 0] として符号を保つ。cooViewer-oxr.57 の
@@ -425,7 +443,7 @@ enum ReaderScripts {
         function scrollTargetFor(s) {
             if (scrolled) {
                 const offset = pageCount <= 1 ? 0
-                    : s / (pageCount - 1) * Math.max(0, scrollExtent() - clientExtent());
+                    : s / (pageCount - 1) * maxScroll();
                 return mode === 'vrl' ? -offset : offset;
             }
             if (mode === 'htb') {
@@ -583,7 +601,7 @@ enum ReaderScripts {
         }
 
         function showScrollOffset(offset, shouldReport = true) {
-            const value = Math.max(0, Math.min(offset, Math.max(0, scrollExtent() - clientExtent())));
+            const value = Math.max(0, Math.min(offset, maxScroll()));
             window.scrollTo({ left: axisIsX() ? (mode === 'vrl' ? -value : value) : 0,
                               top: axisIsX() ? 0 : value, behavior: 'instant' });
             currentPage = Math.max(0, Math.min(pageCount - 1, pageFromScroll()));
@@ -603,7 +621,7 @@ enum ReaderScripts {
             // 同じ向きは native が合算する。逆向きの並びは端で制限しながら適用し、
             // 位置通知は横書きと同じく scroll guard に任せ、毎フレームの通知を避ける。
             if (Array.isArray(delta)) {
-                const maximum = Math.max(0, scrollExtent() - clientExtent());
+                const maximum = maxScroll();
                 let position = scrollOffset();
                 for (const step of delta) {
                     position = Math.max(0, Math.min(maximum, position + (Number(step) || 0)));
@@ -715,6 +733,16 @@ enum ReaderScripts {
             return endpoints;
         }
 
+        // 本の中に無い名前の属性と、著者のどの規則にも負けない詳細度(id 16 個ぶん)の
+        // セレクタ片。補助の規則を 1 つの要素だけへ確実に効かせるために使う。
+        function uniqueGuard(prefix) {
+            const token = `${Date.now().toString(36)}-${Math.random()
+                .toString(36).slice(2)}`;
+            return { attribute: `data-${prefix}-${token}`,
+                     guard: Array.from({ length: 16 }, (_, index) =>
+                         `:not(#${prefix}-${token}-${index})`).join('') };
+        }
+
         function appendTrailingSpreadPadding() {
             paddedPageCount = pageCount;
             if (pagesPerScreen !== 2 || pageCount % 2 === 0 || !document.body) { return; }
@@ -729,11 +757,7 @@ enum ReaderScripts {
             // native へ報告しない物理容量を末尾へ 1 枚だけ足す。未使用の
             // html::after なら通常フローの column とし、著者 root pseudo は触らない。
             function identity(host, pseudo) {
-                const token = `${Date.now().toString(36)}-${Math.random()
-                    .toString(36).slice(2)}`;
-                const attribute = `data-washi-pagination-padding-${token}`;
-                const guard = Array.from({ length: 16 }, (_, index) =>
-                    `:not(#washi-pagination-padding-${token}-${index})`).join('');
+                const { attribute, guard } = uniqueGuard('washi-pagination-padding');
                 const target = host === root() ? 'html' : 'html > body';
                 return { host: host, attribute: attribute,
                          selector: `${target}${guard}[${attribute}]${pseudo}` };
@@ -744,20 +768,28 @@ enum ReaderScripts {
             const negative = mode === 'vrl' || (mode === 'htb' && horizontalRTL);
             const side = negative ? 'right' : 'left';
 
-            function commitMarker(owned, marker, ruleForOffset) {
-                owned.host.setAttribute(owned.attribute, '');
+            // marker の位置を実測で直しながら、必要な容量に届くまで試す。
+            function fitMarker(marker, applyOffset) {
                 let offset = Math.max(0, requiredExtent - 1);
                 for (let attempt = 0; attempt < 4; attempt += 1) {
-                    style.textContent = baseCSS + ruleForOffset(offset);
+                    applyOffset(offset);
                     void marker.getBoundingClientRect();
                     const error = requiredExtent - scrollExtent();
-                    if (error <= 0.5) {
-                        paginationPseudoHost = owned.host;
-                        paginationPseudoAttribute = owned.attribute;
-                        return true;
-                    }
+                    if (error <= 0.5) { return true; }
                     if (!Number.isFinite(error)) { break; }
                     offset = Math.max(0, offset + error);
+                }
+                return false;
+            }
+
+            function commitMarker(owned, marker, ruleForOffset) {
+                owned.host.setAttribute(owned.attribute, '');
+                if (fitMarker(marker, offset => {
+                    style.textContent = baseCSS + ruleForOffset(offset);
+                })) {
+                    paginationPseudoHost = owned.host;
+                    paginationPseudoAttribute = owned.attribute;
+                    return true;
                 }
                 // cooViewer-oxr.58: overflow を増やさない clipped host を採用して
                 // padded count だけを返さない。完全に戻して次候補を試す。
@@ -818,16 +850,17 @@ enum ReaderScripts {
             // head principal box を透明な絶対配置 marker として使う。root へ要素を
             // 足さないので body:nth-child(2) / head:first-child 等を壊さない。
             if (document.head) {
-                const owned = identity(root(), '');
-                if (commitMarker(owned, document.head, offset => `
-                    ${owned.selector} > head {
+                const headDeclarations = offset => `
                         all: initial !important; display: block !important;
                         position: absolute !important; ${side}: ${offset}px !important;
                         top: 0 !important; width: 1px !important; height: 1px !important;
                         margin: 0 !important; padding: 0 !important;
                         border: 0 !important; overflow: hidden !important;
                         contain: strict !important; visibility: hidden !important;
-                        pointer-events: none !important;
+                        pointer-events: none !important;`;
+                const owned = identity(root(), '');
+                if (commitMarker(owned, document.head, offset => `
+                    ${owned.selector} > head {${headDeclarations(offset)}
                     }`)) { return; }
 
                 // inline !important は stylesheet の important より常に強い。
@@ -837,24 +870,11 @@ enum ReaderScripts {
                 const snapshot = {
                     element: head, styleAttribute: head.getAttribute('style')
                 };
-                let offset = Math.max(0, requiredExtent - 1);
-                for (let attempt = 0; attempt < 4; attempt += 1) {
-                    head.style.cssText = `
-                        all: initial !important; display: block !important;
-                        position: absolute !important; ${side}: ${offset}px !important;
-                        top: 0 !important; width: 1px !important; height: 1px !important;
-                        margin: 0 !important; padding: 0 !important;
-                        border: 0 !important; overflow: hidden !important;
-                        contain: strict !important; visibility: hidden !important;
-                        pointer-events: none !important;`;
-                    void head.getBoundingClientRect();
-                    const error = requiredExtent - scrollExtent();
-                    if (error <= 0.5) {
-                        paginationHeadStyleSnapshot = snapshot;
-                        return;
-                    }
-                    if (!Number.isFinite(error)) { break; }
-                    offset = Math.max(0, offset + error);
+                if (fitMarker(head, offset => {
+                    head.style.cssText = headDeclarations(offset);
+                })) {
+                    paginationHeadStyleSnapshot = snapshot;
+                    return;
                 }
                 if (snapshot.styleAttribute === null) { head.removeAttribute('style'); }
                 else { head.setAttribute('style', snapshot.styleAttribute); }
@@ -875,11 +895,7 @@ enum ReaderScripts {
             const info = generatedPseudoInfo(root(), '::after');
             if (!info.participatesInFlow) { return 0; }
             const withAfter = scrollExtent();
-            const token = `${Date.now().toString(36)}-${Math.random()
-                .toString(36).slice(2)}`;
-            const attribute = `data-washi-pagination-measure-${token}`;
-            const guard = Array.from({ length: 16 }, (_, index) =>
-                `:not(#washi-pagination-measure-${token}-${index})`).join('');
+            const { attribute, guard } = uniqueGuard('washi-pagination-measure');
             const style = ensureStyle('washi-pagination');
             const baseCSS = style.textContent;
             root().setAttribute(attribute, '');
@@ -984,8 +1000,7 @@ enum ReaderScripts {
         // 項目内進行率(0..1)からの復元
         washi.showProgression = function (p) {
             if (scrolled) {
-                return showScrollOffset(Math.max(0, Math.min(1, Number(p) || 0))
-                    * Math.max(0, scrollExtent() - clientExtent()));
+                return showScrollOffset(Math.max(0, Math.min(1, Number(p) || 0)) * maxScroll());
             }
             const n = Math.round(p * Math.max(0, pageCount - 1));
             return washi.showPage(n);
@@ -993,11 +1008,13 @@ enum ReaderScripts {
 
         washi.currentProgression = function () {
             if (scrolled) {
-                const extent = Math.max(0, scrollExtent() - clientExtent());
+                const extent = maxScroll();
                 return extent > 0 ? Math.max(0, Math.min(1, scrollOffset() / extent)) : 0;
             }
             return pageCount <= 1 ? 0 : currentPage / (pageCount - 1);
         };
+
+        \#(rectScript)
 
         // viewport 矩形の文書座標から、その位置を含むページを求める。
         // showFragment と本文 Range の着地で同じ校正式を使う
@@ -1005,7 +1022,7 @@ enum ReaderScripts {
             if (scrolled) {
                 const offset = scrollOffset() + (mode === 'htb' ? rect.top
                     : mode === 'vrl' ? viewportW - rect.right : rect.left);
-                const maximum = Math.max(0, scrollExtent() - clientExtent());
+                const maximum = maxScroll();
                 return maximum > 0 ? Math.max(0, Math.min(pageCount - 1,
                     Math.floor(offset / maximum * (pageCount - 1)))) : 0;
             }
@@ -1043,7 +1060,7 @@ enum ReaderScripts {
                             || el.classList.contains('pb')));
             });
             return candidates.map(el => {
-                const rect = el.getClientRects()[0] || el.getBoundingClientRect();
+                const rect = firstRect(el);
                 const label = (el.getAttribute('title')
                     || el.getAttribute('aria-label') || el.textContent || '').trim();
                 if (!label) { return null; }
@@ -1061,8 +1078,7 @@ enum ReaderScripts {
             if (!el) { return washi.showPage(0); }
             // cooViewer-oxr.5: 縦書き見開きの結合矩形は最終ページまで左へ伸びる。
             // locateAndShow と同じ先頭断片を使い、章ラッパーでも冒頭へ着地する。
-            const rect = el.getClientRects()[0] || el.getBoundingClientRect();
-            return washi.showPage(pageForRect(rect));
+            return washi.showPage(pageForRect(firstRect(el)));
         };
 
         // ---- 本文地図 ----
@@ -1511,11 +1527,6 @@ enum ReaderScripts {
             return drawn;
         };
 
-        // DOMRect を native へ渡す素の { x, y, w, h } に写す。
-        function plainRect(rect) {
-            return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
-        }
-
         washi.rectsForTextRange = function (utf16Offset, utf16Length) {
             const mapped = domRangeForTextRange(utf16Offset, utf16Length);
             if (!mapped) { return []; }
@@ -1604,8 +1615,7 @@ enum ReaderScripts {
                 let element = null;
                 try { element = document.getElementById(id); } catch (e) { element = null; }
                 if (!element) { continue; }
-                const rect = element.getClientRects()[0]
-                    || element.getBoundingClientRect();
+                const rect = firstRect(element);
                 if (!rect || (rect.width === 0 && rect.height === 0)) { continue; }
                 // 現在のスプレッドに載っているか(pageForRect は表示中の
                 // ページ計算と同じ校正式を使う)
@@ -1641,8 +1651,7 @@ enum ReaderScripts {
             // 現在のスプレッド外なら該当ページへめくる(既に見えていれば据え置き)
             // cooViewer-oxr.5 / cooViewer-oxr.23: 先頭断片のページを直接
             // 計算し、可視中は pageChanged を出す往復ページ送りを行わない。
-            const rect = el.getClientRects()[0] || el.getBoundingClientRect();
-            const target = pageForRect(rect);
+            const target = pageForRect(firstRect(el));
             if (target < currentPage || target >= currentPage + pagesPerScreen) {
                 washi.showPage(target);
             }
@@ -1659,7 +1668,7 @@ enum ReaderScripts {
             if (!ready) { return 'ignored'; }
             if (scrolled) {
                 const offset = scrollOffset();
-                const maximum = Math.max(0, scrollExtent() - clientExtent());
+                const maximum = maxScroll();
                 if (forward ? offset >= maximum - 1 : offset <= 1) {
                     post({ type: 'boundary', forward: !!forward });
                     return 'boundary';
@@ -1929,27 +1938,24 @@ enum ReaderScripts {
             selectionAtPress = hasSelection();
             releasedGesture = false;
         }, true);
+        function isGestureRelease(event) {
+            return selectionAtPress || hasSelection()
+                || Math.max(Math.abs(event.clientX - pressX),
+                            Math.abs(event.clientY - pressY)) > 30
+                || Date.now() - pressT > 1000;
+        }
         document.addEventListener('mouseup', function (event) {
-            if (pressT) {
-                releasedGesture = selectionAtPress || hasSelection()
-                    || Math.max(Math.abs(event.clientX - pressX),
-                                Math.abs(event.clientY - pressY)) > 30
-                    || Date.now() - pressT > 1000;
-            }
+            if (pressT) { releasedGesture = isGestureRelease(event); }
             // cooViewer-oxr.27: キーボード・VoiceOver 合成 click へ
             // 過去のポインター状態を持ち越さない。
             pressT = 0;
             selectionAtPress = false;
         }, true);
         function suppressAsGesture(event) {
-            let suppress = releasedGesture;
+            const suppress = releasedGesture;
             releasedGesture = false;
             if (!pressT) { return suppress; }
-            suppress = suppress || selectionAtPress || hasSelection()
-                || Math.max(Math.abs(event.clientX - pressX),
-                            Math.abs(event.clientY - pressY)) > 30
-                || Date.now() - pressT > 1000;
-            return suppress;
+            return suppress || isGestureRelease(event);
         }
         function targetsInteractiveControl(event) {
             // cooViewer-oxr.82: 操作部品の既定動作をページタップへ横取りしない。
@@ -2175,7 +2181,7 @@ enum ReaderScripts {
             if (!ready || fixedLayout || scrolled || pagesPerScreen !== 2) { return; }
             pendingFocusTarget = null;
             // 可視要素への focus は reveal を起こさず、直後の無関係な scroll を奪わない。
-            const rect = event.target.getClientRects()[0] || event.target.getBoundingClientRect();
+            const rect = firstRect(event.target);
             if (rect.left >= 0 && rect.top >= 0
                 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight) { return; }
             pendingFocusTarget = event.target;
@@ -2207,9 +2213,7 @@ enum ReaderScripts {
                 // offset の丸めで前の見開きになる。reveal の対象だけ矩形で着地する。
                 let landed = pageFromScroll();
                 if (pagesPerScreen === 2 && focusTarget && focusTarget.isConnected) {
-                    const rect = focusTarget.getClientRects()[0]
-                        || focusTarget.getBoundingClientRect();
-                    landed = pageForRect(rect);
+                    landed = pageForRect(firstRect(focusTarget));
                 }
                 landed = Math.max(0, Math.min(landed, pageCount - 1));
                 if (spreadStart(landed) === currentPage) {
