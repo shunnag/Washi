@@ -44,6 +44,7 @@ public final class EPUBReaderView: NSView {
             if oldValue !== publication {
                 resolvedPrintPageListCache = nil
                 parsedMediaOverlayCache = nil
+                scrollConfigurationCache = nil
             }
         }
     }
@@ -186,8 +187,27 @@ public final class EPUBReaderView: NSView {
     /// spineIndex 付きの JS 通知はこの範囲の章からだけ受け入れる
     var loadedScrollGroup: Range<Int>?
     var effectiveFlow: RenditionFlow {
-        publication?.scrollConfiguration(containing: currentSpineIndex).flow ?? .auto
+        currentScrollConfiguration?.flow ?? .auto
     }
+    /// currentSpineIndex の項目の scrollConfiguration。連続表示では群の全項目を調べる走査に
+    /// なり、ホイールと scroll イベントのたびに尋ねられるので、直前の 1 項目分を覚える。
+    /// 覚えた項目の番号が違えば調べ直すので、currentSpineIndex を書き換える側は何もしなくて
+    /// よく、読み込み中も新しい項目の答えになる。読み込んだ文書の範囲である
+    /// loadedScrollGroup とは別に持つ(Washi-6ui)
+    var currentScrollConfiguration: (range: Range<Int>, flow: RenditionFlow)? {
+        guard let publication else { return nil }
+        if let cached = scrollConfigurationCache, cached.spineIndex == currentSpineIndex {
+            return (cached.range, cached.flow)
+        }
+        let configuration = publication.scrollConfiguration(containing: currentSpineIndex)
+        scrollConfigurationScanCount += 1
+        scrollConfigurationCache = (currentSpineIndex, configuration.range, configuration.flow)
+        return configuration
+    }
+    /// 上の答えを項目の番号と一緒に持つ(publication の didSet で捨てる)
+    var scrollConfigurationCache: (spineIndex: Int, range: Range<Int>, flow: RenditionFlow)?
+    /// テスト用: scrollConfiguration の走査を起こした累計回数
+    var scrollConfigurationScanCount = 0
 
     /// 過去に記録した移動位置へ戻れるかどうか。
     ///

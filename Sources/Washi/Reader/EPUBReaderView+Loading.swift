@@ -370,7 +370,7 @@ extension EPUBReaderView {
         }
         // 縮退後の scrolled-doc もコンテナ文書が発行する位置通知を受け取る。
         loadedScrollGroup = publication.renderingFlow(at: index) == .scrolledContinuous
-            ? publication.scrollGroup(containing: index) : nil
+            ? currentScrollConfiguration?.range : nil
         isFixedLayoutItem =
             publication.package.effectiveLayout(for: entry.itemRef) == .prePaginated
             && !EPUBScreenMetrics.isScrolled(effectiveFlow)

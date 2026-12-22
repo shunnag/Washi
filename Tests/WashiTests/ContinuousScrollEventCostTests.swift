@@ -6,7 +6,8 @@ import XCTest
 /// 連続スクロールの scroll イベント(pageChanged)ごとにメインスレッドで繰り返していた
 /// 仕事を省いても、状態・delegate 通知が変わらないことを確かめる:
 /// (1) page-list の平坦化と spine 解決は本ごとに 1 回、(2) 同じ markers の
-/// applySetupResult は読み飛ばす、(3) 控えを使わない場面では撮影 Task を起こさない。
+/// applySetupResult は読み飛ばす、(3) 控えを使わない場面では撮影 Task を起こさない、
+/// (4) 連続表示の群は項目が変わったときだけ走査する。
 @MainActor
 final class ContinuousScrollEventCostTests: XCTestCase {
     // MARK: - フィクスチャ
@@ -139,6 +140,25 @@ final class ContinuousScrollEventCostTests: XCTestCase {
         view.printPageMarkers = []
         view.updateCurrentPrintPage()
         XCTAssertNil(view.currentPrintPage)
+    }
+
+    /// Washi-6ui: 表示中の項目に marker があれば、page-list の一覧は作りも調べもしない。
+    func testLocalMarkerAvoidsThePageListScan() throws {
+        let publication = try makeNestedPageListPublication(entryCount: 60, chapters: 3,
+                                                            name: "washi-page-list-local")
+        let view = makeView(publication)
+        view.currentSpineIndex = 2
+        view.printPageMarkers = [.init(label: "L0", page: 0), .init(label: "L3", page: 3)]
+        view.pageInItem = 4
+        view.updateCurrentPrintPage()
+        XCTAssertEqual(view.currentPrintPage, "L3")
+        XCTAssertNil(view.resolvedPrintPageListCache, "使わない一覧を調べている")
+
+        view.printPageMarkers = [.init(label: "L9", page: 9)]
+        view.updateCurrentPrintPage()
+        XCTAssertEqual(view.currentPrintPage, legacyPrintPage(view, publication))
+        XCTAssertNotNil(view.currentPrintPage)
+        XCTAssertNotNil(view.resolvedPrintPageListCache)
     }
 
     /// 本を差し替えると解決済みの一覧も差し替わり、本が無ければ空になる。
@@ -323,6 +343,73 @@ final class ContinuousScrollEventCostTests: XCTestCase {
         view.schedulePageCoverPrefetch()
         XCTAssertFalse(view.isPageCoverPrefetchScheduled)
         XCTAssertNil(view.pageCover.prefetchedPageCover)
+    }
+
+    // MARK: - (4) 連続表示の群の走査を項目ごとに 1 回へ
+
+    /// 同じ項目で flow を何度尋ねても、群の走査は 1 回で済む。
+    func testRepeatedFlowReadsScanTheScrollGroupOnce() throws {
+        for count in [2, 60] {
+            let view = makeView(try scrollPublication(
+                flow: "scrolled-continuous", layout: "roll",
+                modes: Array(repeating: "horizontal-tb", count: count)))
+            view.currentSpineIndex = count / 2
+            let before = view.scrollConfigurationScanCount
+            for _ in 0..<50 {
+                XCTAssertEqual(view.effectiveFlow, .scrolledContinuous)
+                XCTAssertTrue(view.isRollItem)
+                view.updateFurniture()
+            }
+            XCTAssertEqual(view.scrollConfigurationScanCount - before, 1, "\(count) 章の群")
+            XCTAssertEqual(view.currentScrollConfiguration?.range, 0..<count)
+        }
+    }
+
+    /// 覚えた答えは currentSpineIndex と本にすぐ従い、毎回調べた結果と一致する。
+    func testFlowFollowsTheCurrentItemAndPublication() throws {
+        let mixed = try scrollPublication(
+            flow: "scrolled-continuous", modes: Array(repeating: "horizontal-tb", count: 5),
+            overrides: ["", "", "rendition:flow-paginated", "rendition:flow-scrolled-doc", ""])
+        let paged = try scrollPublication(
+            flow: "paginated", modes: Array(repeating: "horizontal-tb", count: 5))
+        let view = makeView(mixed)
+        for book in [mixed, paged, mixed] {
+            view.preparePublication(book)
+            // 最後の 9 は範囲外(実在しない項目)
+            for index in [0, 2, 1, 3, 3, 4, 0, 9] {
+                view.currentSpineIndex = index
+                let expected = book.scrollConfiguration(containing: index)
+                XCTAssertEqual(view.effectiveFlow, expected.flow, "項目 \(index)")
+                XCTAssertEqual(view.currentScrollConfiguration?.range, expected.range, "項目 \(index)")
+            }
+            view.currentSpineIndex = 2
+            XCTAssertFalse(EPUBScreenMetrics.isScrolled(view.effectiveFlow))
+        }
+        view.preparePublication(nil)
+        XCTAssertEqual(view.effectiveFlow, .auto)
+        XCTAssertNil(view.currentScrollConfiguration)
+    }
+
+    /// ほかの項目のページ換算は、現在の項目について覚えた答えを追い出さない。
+    func testCensusConversionsLeaveTheCurrentItemsAnswerInPlace() throws {
+        let view = makeView(try scrollPublication(
+            flow: "scrolled-continuous", modes: Array(repeating: "horizontal-tb", count: 4),
+            overrides: ["", "", "", "rendition:flow-paginated"]))
+        view.pageCensus = [4, 4, 4, 5]
+        view.currentSpineIndex = 1
+        XCTAssertEqual(view.effectiveFlow, .scrolledContinuous)
+        let scans = view.scrollConfigurationScanCount
+        // 群の途中の章は count 分割、群の最後と単独の章は count - 1 分割
+        for (page, spineIndex, progression) in [(1, 0, 0.25), (5, 1, 0.25), (9, 2, 1.0 / 3),
+                                                (13, 3, 0.25)] {
+            let locator = try XCTUnwrap(view.censusLocator(forGlobalPage: page))
+            XCTAssertEqual(locator.spineIndex, spineIndex)
+            XCTAssertEqual(locator.progression, progression, accuracy: 1e-12)
+            XCTAssertEqual(view.censusGlobalPage(for: locator), page)
+        }
+        XCTAssertEqual(view.scrollConfigurationCache?.spineIndex, 1)
+        XCTAssertEqual(view.effectiveFlow, .scrolledContinuous)
+        XCTAssertEqual(view.scrollConfigurationScanCount, scans)
     }
 }
 

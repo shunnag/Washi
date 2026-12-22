@@ -95,12 +95,12 @@ extension EPUBReaderView {
         let local = printPageMarkers.last {
             $0.page <= pageInItem
         }?.label
-        // 解決済みの一覧を使う(spine 番号の解決を scroll イベントごとに繰り返さない)
-        let fallback = resolvedPrintPageList.last { entry in
+        // 解決済みの一覧を使う(spine 番号の解決を scroll イベントごとに繰り返さない)。
+        // 一覧の走査は、この項目に marker が無いときだけ行う
+        setCurrentPrintPage(local ?? resolvedPrintPageList.last { entry in
             guard let index = entry.spineIndex else { return false }
             return index < currentSpineIndex
-        }?.item.title
-        setCurrentPrintPage(local ?? fallback)
+        }?.item.title)
     }
 
     func setCurrentPrintPage(_ label: String?) {
