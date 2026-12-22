@@ -80,10 +80,11 @@ enum ReaderScripts {
         let imagePage = false;   // 表紙等「画像 1 枚だけのページ」
         let keysEnabled = true;
         // census だけが true にする(setup オプション skipPrintPageMarkers)。
-        // 印刷ページ境界の走査は全要素の querySelectorAll と候補ごとの
-        // getClientRects で、pageCount しか読まない計測には不要な上に高価。
-        // ページ割りは境界の収集より前に済むので、省いても pageCount は変わらない
-        let skipsPrintPageMarkers = false;
+        // setup の pageCount しか読まない計測には要らず、高価な 2 つを省く。
+        // どちらもページ割りより後にしか効かないので、pageCount は変わらない。
+        // - 印刷ページ境界の走査(全要素の querySelectorAll と候補ごとの getClientRects)
+        // - 全画像の復号の依頼と、その後の外字の再判定(Washi-6ui)
+        let countsPagesOnly = false;
         let horizontalRTL = false;
         let defersTapsForDoubleClick = false;
         let doubleClickDelayMS = 500;
@@ -302,8 +303,10 @@ enum ReaderScripts {
 
         function classifyGlyphImages(singleImageDocument) {
             document.querySelectorAll('img').forEach(img => {
+                // ページ割りの前にレイアウトを確定させる(前後の順序でページ数が変わりうる。
+                // cooViewer-1dw8)ので、ページ数だけの計測でもこの判定は省かない。
                 classifyGlyphImage(img, singleImageDocument);
-                if (glyphImageObservers.has(img)) { return; }
+                if (countsPagesOnly || glyphImageObservers.has(img)) { return; }
                 glyphImageObservers.add(img);
                 const classifyAfterDecode = () =>
                     classifyGlyphImage(img, excludesGlyphClassification);
@@ -1707,7 +1710,7 @@ enum ReaderScripts {
             return Object.assign({
                 pageCount: pageCount, mode: mode, imagePage: imagePage,
                 pagesPerScreen: pagesPerScreen, paddedPageCount: paddedPageCount,
-                printPageMarkers: skipsPrintPageMarkers ? [] : collectPrintPageMarkers(singlePage),
+                printPageMarkers: countsPagesOnly ? [] : collectPrintPageMarkers(singlePage),
                 firstPageOnRight: firstPageOnRight(),
                 supportsColumnAxis: supportsColumnAxis()
             }, overrides);
@@ -1717,7 +1720,7 @@ enum ReaderScripts {
             if (typeof options.documentToken === 'string') {
                 documentToken = options.documentToken;
             }
-            skipsPrintPageMarkers = !!options.skipPrintPageMarkers;
+            countsPagesOnly = !!options.skipPrintPageMarkers;
             resetPaginationMarkers();
             fixedLayout = !!options.fixedLayout;
             scrolled = !fixedLayout && ['scrolled-doc', 'scrolled-continuous'].includes(options.flow);

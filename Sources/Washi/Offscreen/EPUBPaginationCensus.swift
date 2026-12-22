@@ -302,7 +302,8 @@ final class EPUBPaginationCensus {
         return max(1, pageCount)
     }
 
-    /// 項目ごとの setup JSON にだけ skipPrintPageMarkers を足す(鍵 = cacheKey には触れない)
+    /// 項目ごとの setup JSON にだけ skipPrintPageMarkers を足す(鍵 = cacheKey には触れない)。
+    /// 画像の復号の依頼もこの印で省く。JSON の形を変えないため、別の鍵は足さない(Washi-6ui)
     static func setupJSON(omittingPrintPageMarkers json: String) -> String {
         guard let data = json.data(using: .utf8),
               var options = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
