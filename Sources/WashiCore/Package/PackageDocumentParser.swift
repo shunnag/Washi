@@ -182,7 +182,7 @@ enum PackageDocumentParser {
         resolver: PropertyResolver,
         packageDirection: EPUBTextDirection?,
         packageLanguage: String?,
-        legacyFixedLayoutHint: Bool = false
+        legacyFixedLayoutHint: Bool
     ) -> EPUBMetadata {
         // cooViewer-oxr.52: package から metadata へ継承した基底方向と言語を
         // dc:title / dc:creator の要素固有属性より低い優先度で保持する。
@@ -368,7 +368,7 @@ enum PackageDocumentParser {
         // belongs-to-collection は refine(collection-type / group-position)の
         // 解決に meta 要素自身の id 属性が要るため XML を直接見て組み立てる
         metadata.collections = resolveCollections(element, resolver: resolver,
-                                                  refinesByID: refinesByID) ?? []
+                                                  refinesByID: refinesByID)
         metadata.metaItems = metaItems
         return metadata
     }
@@ -390,18 +390,16 @@ enum PackageDocumentParser {
             prefix: "xml")
     }
 
-    /// belongs-to-collection の完全解決(meta 要素の id 属性が必要なため
-    /// XML を直接見直す)。id 付きが 1 つもなければ nil(簡易版を維持)
+    /// belongs-to-collection の一覧(meta 要素の id 属性が必要なため
+    /// XML を直接見直す)
     private static func resolveCollections(
         _ element: XMLElement, resolver: PropertyResolver,
-        refinesByID: [String: [EPUBMetaItem]]) -> [EPUBCollectionMembership]? {
+        refinesByID: [String: [EPUBMetaItem]]) -> [EPUBCollectionMembership] {
         var result: [EPUBCollectionMembership] = []
-        var sawAny = false
         for meta in element.wsChildren("meta", ns: XMLNamespace.opf) {
             guard let property = meta.attr("property"),
                   resolver.canonicalize(property) == "belongs-to-collection",
                   meta.attr("refines") == nil else { continue }
-            sawAny = true
             let id = meta.attr("id")
             let refines = id.flatMap { refinesByID[$0] } ?? []
             result.append(EPUBCollectionMembership(
@@ -410,7 +408,7 @@ enum PackageDocumentParser {
                 groupPosition: refines.first { $0.property == "group-position" }?.value
             ))
         }
-        return sawAny ? result : nil
+        return result
     }
 
     /// EPUB 2 時代の `<meta name=… content=…>` による固定レイアウト表明。
