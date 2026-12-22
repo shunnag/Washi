@@ -115,6 +115,10 @@ extension EPUBPublication {
             EPUBMediaType.normalized($0.resolvedItem.mediaType) == EPUBMediaType.xhtml
         }.prefix(3)
 
+        // 冒頭の章はたいてい同じスタイルシートを使う。読めて縦書きの宣言が無かったものは
+        // 章ごとに読み直さない(読めなかったものは次の章でも試す。Washi-6ui)。
+        var horizontalStylesheets: Set<String> = []
+
         for item in documents {
             guard let data = try? resource(at: item.resolvedContainerPath).data,
                   let document = try? WashiXML.document(from: data),
@@ -145,11 +149,13 @@ extension EPUBPublication {
                       let path = ContainerPath.resolve(
                         base: item.resolvedContainerPath,
                         href: href),
-                      let cssData = try? resource(at: path).data,
-                      let css = Self.cssString(cssData),
-                      Self.cssUsesVerticalRTL(css)
+                      !horizontalStylesheets.contains(path),
+                      let cssData = try? resource(at: path).data
                 else { continue }
-                return true
+                if let css = Self.cssString(cssData), Self.cssUsesVerticalRTL(css) {
+                    return true
+                }
+                horizontalStylesheets.insert(path)
             }
         }
         return false

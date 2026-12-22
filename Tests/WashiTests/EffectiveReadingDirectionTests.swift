@@ -72,6 +72,70 @@ final class EffectiveReadingDirectionTests: XCTestCase {
         XCTAssertEqual(publication.effectiveReadingDirectionSource, .fallback)
     }
 
+    /// Washi-6ui: 冒頭の章が同じスタイルシートを使うとき、縦書きの宣言が無いものは
+    /// 1 度しか読まない。まだ見ていないものは後の章でも調べる。
+    func testSharedStylesheetIsReadOnce() throws {
+        let horizontal = "body { writing-mode: horizontal-tb }"
+        let shared = "<link rel=\"stylesheet\" href=\"../a.css\"/>"
+        let (book, reader) = try makeChapters(
+            heads: [shared, shared + shared, "<link rel=\"stylesheet\" href=\"../b/../a.css\"/>"],
+            stylesheets: ["a.css": horizontal])
+        XCTAssertEqual(book.effectiveReadingDirectionSource, .fallback)
+        XCTAssertEqual(reader.readCount(for: "OEBPS/a.css"), 1)
+
+        let (vertical, verticalReader) = try makeChapters(
+            heads: [shared, shared + "<link rel=\"stylesheet\" href=\"../b.css\"/>"],
+            stylesheets: ["a.css": horizontal, "b.css": "html { writing-mode: vertical-rl }"])
+        XCTAssertEqual(vertical.effectiveReadingDirection, .rtl)
+        XCTAssertEqual(vertical.effectiveReadingDirectionSource, .verticalWritingCSS)
+        XCTAssertEqual(verticalReader.readCount(for: "OEBPS/a.css"), 1)
+        XCTAssertEqual(verticalReader.readCount(for: "OEBPS/b.css"), 1)
+    }
+
+    /// Washi-6ui: 読めなかったスタイルシートは、調べ終えたものとして扱わない。
+    func testUnreadableStylesheetIsTriedAgainForTheNextChapter() throws {
+        let shared = "<link rel=\"stylesheet\" href=\"../a.css\"/>"
+        let (book, reader) = try makeChapters(
+            heads: [shared, shared], stylesheets: ["a.css": "html { writing-mode: vertical-rl }"])
+        reader.failNextReads(of: "OEBPS/a.css")
+        XCTAssertEqual(book.effectiveReadingDirectionSource, .verticalWritingCSS)
+        XCTAssertEqual(reader.readCount(for: "OEBPS/a.css"), 2)
+    }
+
+    /// 章ごとの head と、OEBPS 直下のスタイルシートを持つ、方向の宣言が無い本
+    private func makeChapters(
+        heads: [String], stylesheets: [String: String]
+    ) throws -> (EPUBPublication, ReadCountingReader) {
+        let manifest = heads.indices.map {
+            "<item id=\"c\($0)\" href=\"text/c\($0).xhtml\" media-type=\"application/xhtml+xml\"/>"
+        }.joined()
+        let spine = heads.indices.map { "<itemref idref=\"c\($0)\"/>" }.joined()
+        let opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="uid">identifier</dc:identifier>
+                <dc:title>Shared stylesheet</dc:title><dc:language>en</dc:language>
+              </metadata>
+              <manifest>\(manifest)</manifest><spine>\(spine)</spine>
+            </package>
+            """
+        var entries: [(name: String, data: Data)] = [
+            ("mimetype", Data("application/epub+zip".utf8)),
+            ("META-INF/container.xml", Data(EPUBFixtures.containerXML.utf8)),
+            ("OEBPS/package.opf", Data(opf.utf8)),
+        ]
+        for (index, head) in heads.enumerated() {
+            let xhtml = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\(head)</head>"
+                + "<body><p>Text</p></body></html>"
+            entries.append(("OEBPS/text/c\(index).xhtml", Data(xhtml.utf8)))
+        }
+        for (name, css) in stylesheets { entries.append(("OEBPS/\(name)", Data(css.utf8))) }
+        let reader = try ReadCountingReader(entries: entries)
+        let book = try EPUBPublication(
+            url: URL(fileURLWithPath: "/tmp/shared-stylesheet.epub"), reader: reader)
+        return (book, reader)
+    }
+
     /// Washi-1mg: 取消済みの CSS 読み取りが返す既定値を出版物に残さない。
     func testReadingDirectionRecomputesAfterCancelledCSSRead() async throws {
         var entries = EPUBFixtures.singleSpineEntries(bodyHTML: "<p>本文</p>")
