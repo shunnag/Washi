@@ -287,6 +287,8 @@ public final class EPUBReaderView: NSView {
         /// (新しい項目の番号を前のページの上に出さない)
         /// この間に次の読み込みが始まったら、取り置いた控えを引き継ぐ(Washi-3b1)
         var isAwaitingCommit = false
+        /// 最後にコミットした文書の章(連続表示ではつないだ群、ほかは 1 章)
+        var committedChapters: Range<Int>?
 
         /// 復旧先を忘れる(WebView の作り直し・復旧できない失敗・WebContent の終了)
         mutating func resetRecovery() {

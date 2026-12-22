@@ -70,6 +70,9 @@ extension EPUBReaderView: WKNavigationDelegate, WKUIDelegate {
         guard webView === self.webView,
               navigation == nil || navigation === currentNavigation
                   || spineLoad.isAwaitingCommit else { return }
+        if navigation == nil || navigation === currentNavigation {
+            releaseMediaOfPreviousDocument()
+        }
         // 演出のカバーが既にあるときは横取りしない
         if turn.pendingSpineTurn == nil, let armed = pageCover.armedSpineCover {
             installSpineCover(armed)
@@ -79,6 +82,18 @@ extension EPUBReaderView: WKNavigationDelegate, WKUIDelegate {
         applyPendingWebViewLayout()
         spineLoad.isAwaitingCommit = false
         updateFurniture()
+    }
+
+    /// 前の文書のシーク用に scheme handler が展開したまま持つメディア(最大 32 MiB)を、
+    /// 別の文書がコミットした時点で手放す(Washi-6ui)。読み込みの開始では手放さない:
+    /// コミットまでは前の文書が生きていて再生を続けられ、読み込みが失敗すれば残る。
+    /// 同じ項目の読み直しと、つないだ同じ群の章への移動では、同じメディアを使うので残す。
+    /// 連続表示の文書の URL は群が違っても同じなので、URL でなく章の範囲で見分ける
+    private func releaseMediaOfPreviousDocument() {
+        let chapters = loadedScrollGroup ?? currentSpineIndex..<(currentSpineIndex + 1)
+        guard spineLoad.committedChapters != chapters else { return }
+        spineLoad.committedChapters = chapters
+        schemeHandler?.clearRangeResourceCache()
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
