@@ -489,6 +489,38 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         XCTAssertNil(handler.cachedRangeResource)
     }
 
+    /// Washi-6ui: ラッパーに包むか・spine として描けるかは、Core と同じ正規化で決める。
+    /// 型が空になる宣言(先頭が `;`)は、どちらにも当てはまらない。
+    func testSpineMediaTypesAreNormalizedTheSameWayEverywhere() throws {
+        let cases: [(mediaType: String, wrapped: Bool, renderable: Bool)] = [
+            ("application/xhtml+xml; charset=utf-8", false, true),
+            (" IMAGE/PNG ", true, true),
+            (" IMAGE/PNG ; x=y", true, true),
+            (" Image/SVG+XML ", false, true),
+            ("image/avif", true, false),
+            ("text/html", false, false),
+            (";application/xhtml+xml", false, false),
+            (";image/png", false, false),
+            ("", false, false),
+        ]
+        for item in cases {
+            XCTAssertEqual(EPUBSchemeHandler.requiresImageWrapper(item.mediaType),
+                           item.wrapped, item.mediaType)
+            XCTAssertEqual(EPUBMediaType.isRenderableSpineMediaType(item.mediaType),
+                           item.renderable, item.mediaType)
+
+            let publication = try Self.makeImageSpinePublication(
+                path: "page", mediaType: item.mediaType, data: EPUBFixtures.tinyPNG)
+            let entry = try XCTUnwrap(publication.readingOrder.first)
+            XCTAssertEqual(publication.canRenderSpineResource(entry), item.renderable,
+                           item.mediaType)
+            let handler = EPUBSchemeHandler(publication: publication)
+            let url = try XCTUnwrap(handler.url(forReadingOrderItem: entry))
+            XCTAssertEqual(EPUBSchemeHandler.isImageWrapperURL(url), item.wrapped,
+                           item.mediaType)
+        }
+    }
+
     /// 大文字・空白・パラメータを含む SVG の宣言も、画像ラッパーへ変換しない。
     func testSVGSpineURLDoesNotUseImageWrapper() throws {
         for mediaType in [EPUBMediaType.svg, " IMAGE/SVG+XML ; charset=utf-8 "] {

@@ -61,6 +61,13 @@ public enum EPUBMediaType {
         } ?? ""
     }
 
+    /// spine の文書として描けるメディアタイプか(XHTML とコア画像タイプ)。Core の
+    /// fallback 解決と Washi の読み込み可否が同じ答えになるよう、ここだけで決める(Washi-6ui)。
+    package static func isRenderableSpineMediaType(_ mediaType: String) -> Bool {
+        let type = normalized(mediaType)
+        return type == xhtml || coreImageTypes.contains(type)
+    }
+
     /// メディアタイプがフォントかどうか(難読化対象の判定などに使う)。
     ///
     /// Whether the media type is a font (used, for example, to decide obfuscation targets).

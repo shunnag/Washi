@@ -340,15 +340,9 @@ public final class EPUBPublication: Sendable {
         return nil
     }
 
-    /// cooViewer-oxr.16: spine 表示に使える Core Media Type と XHTML だけを
-    /// fallback 解決の終端候補にする。未知形式は連鎖をさらに辿る。
-    private static func isRenderableSpineItem(_ item: ManifestItem) -> Bool {
-        let mediaType = EPUBMediaType.normalized(item.mediaType)
-        return mediaType == EPUBMediaType.xhtml
-            || EPUBMediaType.coreImageTypes.contains(mediaType)
-    }
-
     /// cooViewer-oxr.16: 循環を打ち切りつつ、実在性も含めて fallback を解決する。
+    /// spine 表示に使える Core Media Type と XHTML だけを終端候補にし、未知形式は
+    /// 連鎖をさらに辿る。
     private static func resolvedSpineResource(
         for item: ManifestItem, package: EPUBPackage,
         containerPathByManifestID: [String: String],
@@ -357,7 +351,8 @@ public final class EPUBPublication: Sendable {
         firstInFallbackChain(of: item, package: package) {
             candidate -> (item: ManifestItem, path: String)? in
             guard let path = containerPathByManifestID[candidate.id],
-                  isRenderableSpineItem(candidate), reader.exists(path) else { return nil }
+                  EPUBMediaType.isRenderableSpineMediaType(candidate.mediaType),
+                  reader.exists(path) else { return nil }
             return (candidate, path)
         }
     }

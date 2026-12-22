@@ -410,10 +410,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             ?? false
     }
 
-    private static func requiresImageWrapper(_ value: String) -> Bool {
-        let mediaType = value.split(separator: ";", maxSplits: 1).first?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased() ?? ""
+    static func requiresImageWrapper(_ value: String) -> Bool {
+        let mediaType = EPUBMediaType.normalized(value)
         // SVG は外部 CSS・画像・フォントを参照するコンテンツ文書なので、
         // 画像モードに制限する <img> へ包まず main resource として配信する。
         return mediaType.hasPrefix("image/") && mediaType != EPUBMediaType.svg
