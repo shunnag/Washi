@@ -34,13 +34,34 @@ enum EPUBScrollDocument {
             forMainFrameOnly: false, in: WashiContentWorld.world))
     }
 
+    /// 連続表示へ渡す章のうち、本と scheme handler だけで決まる部分。
+    struct Item {
+        let index: Int
+        let url: String
+        /// 幅に合わせて並べる項目(roll・固定レイアウト)か
+        let roll: Bool
+    }
+
+    /// 組み立て済みの setup JSON に章の一覧を足す(census とサムネイルの入口)。
+    /// 連続表示でない項目では JSON をそのまま返す。
     static func options(_ json: String, publication: EPUBPublication,
                         index: Int, handler: EPUBSchemeHandler,
                         onlyItem: Bool = false) -> String {
         guard publication.renderingFlow(at: index) == .scrolledContinuous,
               let data = json.data(using: .utf8),
-              var options = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              let options = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return json }
+        return Self.options(options, publication: publication, index: index,
+                            handler: handler, onlyItem: onlyItem) ?? json
+    }
+
+    /// 辞書のまま受け取る入口(表示側は setup と再ページ割りのたびに呼ぶ)。
+    /// JSON にしてから上の入口へ渡したときと同じ文字列になる。連続表示でない項目では nil。
+    static func options(_ options: [String: Any], publication: EPUBPublication,
+                        index: Int, handler: EPUBSchemeHandler,
+                        onlyItem: Bool = false) -> String? {
+        guard publication.renderingFlow(at: index) == .scrolledContinuous else { return nil }
+        var options = options
         let group = onlyItem
             ? (range: index..<(index + 1), flow: RenditionFlow.scrolledContinuous)
             : publication.scrollConfiguration(containing: index)
@@ -48,8 +69,9 @@ enum EPUBScrollDocument {
         // roll を含む巨大 group は章単位スクロールへ縮退する。paginated と違い
         // 既存のスクロール操作・単一カラムを保て、JS へ渡す iframe も 1 件になる。
         options[.flow] = group.flow.rawValue
-        let width = (options[.width] as? Double) ?? 400
-        let height = (options[.height] as? Double) ?? 600
+        // 辞書から直接来た整数も、JSON を通した値と同じに読む
+        let width = (options[.width] as? NSNumber)?.doubleValue ?? 400
+        let height = (options[.height] as? NSNumber)?.doubleValue ?? 600
         var remainingItems = maximumExactDimensionItems
         var remainingBytes = maximumDimensionBytes
         var dimensions: [Int: FixedLayoutPageInfo] = [:]
@@ -73,17 +95,18 @@ enum EPUBScrollDocument {
             }
         }
         options[.spineIndex] = index
-        options[.continuousItems] = range.compactMap { itemIndex -> [String: Any]? in
-            let entry = publication.readingOrder[itemIndex]
-            guard let url = handler.url(forReadingOrderItem: entry) else { return nil }
-            let layout = publication.package.effectiveLayout(for: entry.itemRef)
-            let roll = layout == .roll || layout == .prePaginated
+        let items = onlyItem
+            ? Self.items(in: range, of: publication, handler: handler)
+            : handler.scrollItems(in: range, of: publication)
+        options[.continuousItems] = items.map { fixed -> [String: Any] in
+            // 実在性は毎回調べる(開いた後にフォルダの本へ置かれた章も表示する)
             var item: [String: Any] = [
-                "index": itemIndex, "url": url.absoluteString, "roll": roll,
-                "renderable": publication.canRenderSpineResource(entry)
+                "index": fixed.index, "url": fixed.url, "roll": fixed.roll,
+                "renderable": publication.canRenderSpineResource(
+                    publication.readingOrder[fixed.index])
             ]
-            if roll {
-                let info = dimensions[itemIndex]
+            if fixed.roll {
+                let info = dimensions[fixed.index]
                 let size = info?.viewportIsDeviceSized == true
                     ? CGSize(width: width, height: height)
                     : (info?.viewportSize ?? CGSize(width: 1200, height: 1600))
@@ -94,7 +117,18 @@ enum EPUBScrollDocument {
             return item
         }
         guard let encoded = try? JSONSerialization.data(withJSONObject: options, options: [.sortedKeys])
-        else { return json }
-        return String(data: encoded, encoding: .utf8) ?? json
+        else { return nil }
+        return String(data: encoded, encoding: .utf8)
+    }
+
+    static func items(in range: Range<Int>, of publication: EPUBPublication,
+                      handler: EPUBSchemeHandler) -> [Item] {
+        range.compactMap { index in
+            let entry = publication.readingOrder[index]
+            guard let url = handler.url(forReadingOrderItem: entry) else { return nil }
+            let layout = publication.package.effectiveLayout(for: entry.itemRef)
+            return Item(index: index, url: url.absoluteString,
+                        roll: layout == .roll || layout == .prePaginated)
+        }
     }
 }

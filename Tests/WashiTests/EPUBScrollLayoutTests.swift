@@ -609,6 +609,96 @@ final class EPUBScrollDocumentTests: XCTestCase {
         XCTAssertEqual(items[0]["width"] as? Int, 600)
     }
 
+    /// Washi-6ui: 表示側が辞書のまま渡す入口は、JSON を通す入口と同じ文字列を作る。
+    /// 章の URL などの使い回しは群と handler が変われば効かず、寸法は毎回求める。
+    func testDictionaryEntryPointMatchesTheJSONOne() throws {
+        // base は本文と固定レイアウトが混ざる 2 つの群、rolls は 1 が表示領域に合わせる大きさの 1 つの群
+        let chapters = [dimensionChapter(), dimensionChapter(viewport: "width=device-width,height=device-height"),
+                        dimensionChapter(viewport: "width=333.5,height=1000.25")]
+        let modes = Array(repeating: "horizontal-tb", count: 6)
+        let base = try scrollPublication(
+            flow: "scrolled-continuous", modes: modes,
+            overrides: ["", "rendition:layout-pre-paginated", "", "rendition:flow-paginated"])
+        XCTAssertEqual([0, 3, 4].map { base.scrollGroup(containing: $0) }, [0..<3, 3..<4, 4..<6])
+        let rolls = try budgetPublication(count: 0, chapters: chapters)
+        let options: [String: Any] = [
+            "width": 1_280.0, "height": 720, "gap": 18.6, "spread": false, "gutter": 90.0,
+            "fixedLayout": false, "flow": "scrolled-continuous", "keysEnabled": true,
+            "documentToken": "token", "fontScale": 1.1, "defaultFontCSS": "",
+            "userCSS": "p { content: \"/\\ 和\u{2028}\u{1F600}\"; }\n",
+        ]
+        for book in [base, rolls] {
+            let reused = EPUBSchemeHandler(publication: book)
+            for (index, width) in [(0, 1_280.0), (1, 640.5), (2, 1_280), (4, 800), (5, 1), (0, 0)]
+            where index < book.readingOrder.count {
+                var options = options
+                options["width"] = width
+                let json = String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self)
+                let direct = EPUBScrollDocument.options(
+                    options, publication: book, index: index, handler: reused)
+                let fresh = EPUBSchemeHandler(publication: book)
+                let host = { (value: String?, handler: EPUBSchemeHandler) in
+                    value?.replacingOccurrences(of: handler.url(forContainerPath: "")?.host() ?? "", with: "host")
+                }
+                XCTAssertNotNil(direct)
+                XCTAssertEqual(direct, EPUBScrollDocument.options(
+                    json, publication: book, index: index, handler: reused), "項目 \(index)")
+                XCTAssertEqual(host(direct, reused), host(EPUBScrollDocument.options(
+                    json, publication: book, index: index, handler: fresh), fresh), "項目 \(index)")
+            }
+        }
+        // 連続表示でない項目は、辞書では nil、JSON ではそのまま
+        let handler = EPUBSchemeHandler(publication: base)
+        XCTAssertNil(EPUBScrollDocument.options(options, publication: base, index: 3, handler: handler))
+        XCTAssertEqual(EPUBScrollDocument.options("{}", publication: base, index: 3, handler: handler), "{}")
+        // handler と別の本を渡しても、覚えた章を取り違えない
+        _ = EPUBScrollDocument.options(options, publication: base, index: 0, handler: handler)
+        let other = try continuousItems(in: XCTUnwrap(EPUBScrollDocument.options(
+            options, publication: rolls, index: 0, handler: handler)))
+        XCTAssertEqual(try other.map { try XCTUnwrap(URL(string: XCTUnwrap($0["url"] as? String))).path() },
+                       ["/OEBPS/page0.xhtml", "/OEBPS/page1.xhtml", "/OEBPS/page2.xhtml"])
+    }
+
+    /// フォルダの本では、開いた後に置かれた章を次の setup で反映する(使い回す章に
+    /// 実在性を含めない理由)。逆に消えた章は、開いたときのパスの索引に残るので
+    /// 実在する扱いのまま(RescuingContainerReader)。
+    func testRenderableFollowsAChapterAddedToAnOpenFolderBook() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("washi-scroll-folder-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = [
+            "mimetype": "application/epub+zip",
+            "META-INF/container.xml": EPUBFixtures.containerXML,
+            "OEBPS/package.opf": """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="uid">folder</dc:identifier><dc:title>f</dc:title><dc:language>ja</dc:language>
+            <meta property="rendition:flow">scrolled-continuous</meta></metadata>
+            <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+            <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/><itemref idref="b"/></spine></package>
+            """,
+            "OEBPS/a.xhtml": "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body/></html>",
+        ]
+        for (path, text) in files {
+            let url = folder.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let book = try EPUBPublication(url: folder)
+        let handler = EPUBSchemeHandler(publication: book)
+        func renderable() throws -> [Bool?] {
+            try continuousItems(in: XCTUnwrap(EPUBScrollDocument.options(
+                ["width": 500.0], publication: book, index: 0, handler: handler)))
+                .map { $0["renderable"] as? Bool }
+        }
+        XCTAssertEqual(try renderable(), [true, false])
+        try Data("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body/></html>".utf8)
+            .write(to: folder.appendingPathComponent("OEBPS/b.xhtml"))
+        XCTAssertEqual(try renderable(), [true, true])
+    }
+
     private func decodeOptions(_ json: String) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     }

@@ -110,6 +110,22 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         rangeResourceCacheGeneration &+= 1
     }
 
+    /// 直前に渡した連続表示の群の章。URL の組み立ては章ごとに URLComponents を往復し、
+    /// 表示側は setup と再ページ割りのたびに群の全章を渡し直すので、群が同じ間は使い回す。
+    /// 寸法は表示位置と予算で、実在性はフォルダの本に章が置かれると変わるので含めない(Washi-6ui)
+    private var scrollItemCache: (range: Range<Int>, items: [EPUBScrollDocument.Item])?
+
+    func scrollItems(in range: Range<Int>, of publication: EPUBPublication) -> [EPUBScrollDocument.Item] {
+        // URL はこの handler の本のもの。別の本を渡されたら覚えず、使い回さない
+        guard publication === self.publication else {
+            return EPUBScrollDocument.items(in: range, of: publication, handler: self)
+        }
+        if let cached = scrollItemCache, cached.range == range { return cached.items }
+        let items = EPUBScrollDocument.items(in: range, of: publication, handler: self)
+        scrollItemCache = (range, items)
+        return items
+    }
+
     /// コンテナ内パスを、この本の URL に変換する。
     ///
     /// Container path → this book's URL.

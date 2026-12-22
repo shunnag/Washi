@@ -315,11 +315,13 @@ extension EPUBReaderView {
             options[.doubleClickDelayMS] = 1_000 * (interval > 0 ? interval : 0.5)
         }
         if isFixedLayoutItem { options[.width] = 0; options[.height] = 0 }
+        if let publication, let schemeHandler,
+           let json = EPUBScrollDocument.options(options, publication: publication,
+                                                 index: currentSpineIndex, handler: schemeHandler) {
+            return json
+        }
         let data = (try? JSONSerialization.data(withJSONObject: options)) ?? Data("{}".utf8)
-        let json = String(data: data, encoding: .utf8) ?? "{}"
-        guard let publication, let schemeHandler else { return json }
-        return EPUBScrollDocument.options(json, publication: publication,
-                                          index: currentSpineIndex, handler: schemeHandler)
+        return String(data: data, encoding: .utf8) ?? "{}"
     }
 
     /// JS へ復元先の適用を依頼した時点では実位置が未確定なので、locator は
