@@ -28,7 +28,8 @@ final class SetupOptionsPinningTests: XCTestCase {
 
     // MARK: - 設定と画面の組み合わせ
 
-    /// 数値は 2 進で割り切れるものだけを使う(OS による小数の書式の差を避ける)
+    /// 数値は 2 進で割り切れるものだけを使う(小数の書式の違いで全部が一度に落ちて、
+    /// 原因が分からなくなるのを避ける)。割り切れない値は numberPins() で別に固定する
     private static var variants: [(name: String, settings: EPUBReaderSettings)] {
         var typography = EPUBReaderSettings()
         typography.fontScale = 1.25
@@ -172,6 +173,97 @@ final class SetupOptionsPinningTests: XCTestCase {
         return pins
     }
 
+    /// 鍵に入る小数の書式。文字の倍率はピンチとスライダーの連続値(0.5 〜 3.0)なので、
+    /// ホストが保存した鍵のほとんどは 2 進で割り切れない小数を含む。直列化の実装
+    /// (JSONSerialization は 1.1 を 1.1000000000000001 と書き、JSONEncoder は 1.1 と書く)や
+    /// 数値の書式を変えると、保存済みの実測値がすべて無効になる。
+    private static func numberPins() -> [Pin] {
+        var slider = EPUBReaderSettings()
+        slider.fontScale = 1.1
+        var margins = EPUBReaderSettings()
+        margins.insets = EPUBReaderInsets(top: 12.3, left: 20.7, bottom: 0.1, right: 33.3)
+        var everything = slider
+        everything.insets = margins.insets
+        everything.spreadInsets = EPUBReaderInsets(top: 5.55, left: 61.9, bottom: 7.77, right: 48.2)
+        everything.pageGap = 18.6
+        everything.lineHeightScale = 1.7
+        everything.letterSpacingEm = 0.05
+        var pins: [Pin] = []
+        for (name, settings) in [("scale", slider), ("insets", margins), ("all", everything)] {
+            for (label, viewport, columnMode) in [
+                ("single", viewports[0], EPUBColumnMode.single),
+                ("double", CGSize(width: 1280.4, height: 799.9), EPUBColumnMode.double),
+            ] {
+                var settings = settings
+                settings.columnMode = columnMode
+                let metrics = EPUBScreenMetrics(viewportSize: viewport, settings: settings)
+                XCTAssertEqual(metrics.cacheKey, metrics.censusOptionsJSON)
+                let prefix = "number/\(name)/\(label)"
+                pins.append(Pin(name: prefix + "/size", value: describe(metrics)))
+                pins.append(Pin(name: prefix + "/key", value: metrics.cacheKey))
+                pins.append(Pin(name: prefix + "/themed",
+                                value: metrics.themedOptionsJSON(isDark: true), digested: true))
+                // 基底 JSON を読み直して書く経路も、同じ書式を保つ
+                let plan = EPUBScreenMetrics.setupPlan(
+                    optionsJSON: metrics.cacheKey, applying: .auto)
+                pins.append(Pin(
+                    name: prefix + "/plan",
+                    value: "\(plan.contentSize.width)x\(plan.contentSize.height) "
+                        + plan.optionsJSON))
+            }
+        }
+        // スライダーの全域を 0.01 刻みで通す
+        var sweep = ""
+        for step in 50...300 {
+            var settings = EPUBReaderSettings()
+            settings.fontScale = Double(step) / 100
+            sweep += EPUBScreenMetrics(viewportSize: viewports[1], settings: settings).cacheKey + "\n"
+        }
+        pins.append(Pin(name: "number/scale/sweep", value: sweep, digested: true))
+        return pins
+    }
+
+    /// 広さの無い画面。ウインドウに載る前や極端に小さい窓で現れ、内容寸法は 1 に丸める。
+    /// optionsJSON の "{}" への退避は、直列化が例外ではなく失敗を返したときだけのもので、
+    /// 有限の設定からは起きない(非有限の値は NSJSONSerialization が例外にする)。
+    /// ここでは "{}" を受け取った側の計画だけを固定する。
+    private static func degeneratePins() -> [Pin] {
+        var pins: [Pin] = []
+        let typography = variants[1]
+        XCTAssertEqual(typography.name, "typography")
+        for (label, viewport) in [
+            ("zero", CGSize.zero),
+            ("inside-insets", CGSize(width: 60, height: 50)),
+            ("subpixel", CGSize(width: 0.5, height: 0.25)),
+            ("no-height", CGSize(width: 1440, height: 0)),
+        ] {
+            for columnMode in columnModes {
+                var settings = typography.settings
+                settings.columnMode = columnMode
+                let metrics = EPUBScreenMetrics(viewportSize: viewport, settings: settings)
+                let prefix = "degenerate/\(label)/\(columnMode)"
+                pins.append(Pin(name: prefix + "/size", value: describe(metrics)))
+                pins.append(Pin(name: prefix + "/key", value: metrics.cacheKey))
+                for fullViewport in [false, true] {
+                    let plan = EPUBScreenMetrics.setupPlan(
+                        optionsJSON: metrics.cacheKey, applying: .both, fullViewport: fullViewport)
+                    pins.append(Pin(
+                        name: prefix + "/plan" + (fullViewport ? "-full" : ""),
+                        value: "\(plan.contentSize.width)x\(plan.contentSize.height) "
+                            + plan.optionsJSON,
+                        digested: true))
+                }
+            }
+        }
+        for flow in [RenditionFlow.auto, .scrolledDoc] {
+            let plan = EPUBScreenMetrics.setupPlan(optionsJSON: "{}", applying: .both, flow: flow)
+            pins.append(Pin(
+                name: "plan/empty/\(flow.rawValue)",
+                value: "\(plan.contentSize.width)x\(plan.contentSize.height) " + plan.optionsJSON))
+        }
+        return pins
+    }
+
     /// 注入する CSS。
     private static func cssPins() -> [Pin] {
         var pins: [Pin] = []
@@ -213,7 +305,7 @@ final class SetupOptionsPinningTests: XCTestCase {
     }
 
     /// setup の作り方が分かれる項目を 1 冊に並べる。
-    private static func itemBook() throws -> EPUBPublication {
+    private static func itemBook(rightToLeft: Bool = false) throws -> EPUBPublication {
         let xhtml = "application/xhtml+xml"
         let items: [(href: String, type: String, properties: String)] = [
             ("text/c0.xhtml", xhtml, ""),
@@ -243,7 +335,8 @@ final class SetupOptionsPinningTests: XCTestCase {
                 <dc:title>Setup options</dc:title><dc:language>ja</dc:language>
                 <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
               </metadata>
-              <manifest>\(manifest)</manifest><spine>\(spine)</spine>
+              <manifest>\(manifest)</manifest>
+              <spine\(rightToLeft ? " page-progression-direction=\"rtl\"" : "")>\(spine)</spine>
             </package>
             """
         func page(_ body: String, writingMode: String = "horizontal-tb") -> Data {
@@ -289,10 +382,17 @@ final class SetupOptionsPinningTests: XCTestCase {
         return [("basic", basic)] + variants.filter { $0.name != "default" }
     }
 
-    private static func itemMetrics(_ settings: EPUBReaderSettings,
-                                    for book: EPUBPublication) -> EPUBScreenMetrics {
+    /// 縦長の画面に 1 ページずつ置く設定。
+    private static var portraitVariant: (name: String, settings: EPUBReaderSettings) {
+        var settings = itemVariants[0].settings
+        settings.columnMode = .single
+        return ("portrait", settings)
+    }
+
+    private static func itemMetrics(_ settings: EPUBReaderSettings, for book: EPUBPublication,
+                                    viewport: CGSize = viewports[1]) -> EPUBScreenMetrics {
         // EPUBScreenAtlas.screenPlan / thumbnail と EPUBReaderView.censusScreenMetrics の基底
-        EPUBScreenMetrics(viewportSize: viewports[1], settings: settings)
+        EPUBScreenMetrics(viewportSize: viewport, settings: settings)
             .applyingRenditionSpread(book.metadata.rendition.spread)
             .applyingRenditionFlow(book.metadata.rendition.flow)
     }
@@ -302,12 +402,22 @@ final class SetupOptionsPinningTests: XCTestCase {
     /// 合成の順序をここに写しているので、実際に WebKit へ送る文字列との一致は
     /// testCensusAndThumbnailsSendPinnedSetupToWebKit が確かめる。
     private static func offscreenPins() throws -> [Pin] {
-        let book = try itemBook()
+        let portrait = portraitVariant
+        return try offscreenPins(itemBook(), itemVariants, viewport: viewports[1])
+            + offscreenPins(itemBook(), [portrait], viewport: viewports[2])
+            + offscreenPins(itemBook(rightToLeft: true),
+                            [("rtl", itemVariants[0].settings)], viewport: viewports[1])
+    }
+
+    private static func offscreenPins(
+        _ book: EPUBPublication, _ variants: [(name: String, settings: EPUBReaderSettings)],
+        viewport: CGSize
+    ) throws -> [Pin] {
         let handler = EPUBSchemeHandler(publication: book)
         XCTAssertEqual(book.readingOrder.count, Item.allCases.count)
         var pins: [Pin] = []
-        for variant in itemVariants {
-            let metrics = itemMetrics(variant.settings, for: book)
+        for variant in variants {
+            let metrics = itemMetrics(variant.settings, for: book, viewport: viewport)
             let full = variant.name == "basic"
             for index in book.readingOrder.indices {
                 let entry = book.readingOrder[index]
@@ -348,10 +458,19 @@ final class SetupOptionsPinningTests: XCTestCase {
     /// リーダーが表示中の項目へ渡す setup JSON。sortedKeys なしで直列化されて鍵の
     /// 順序が実行ごとに変わるので、鍵の順だけをそろえて固定する。
     private static func readerPins() async throws -> [Pin] {
-        let book = try itemBook()
+        try await readerPins(itemBook(), itemVariants, viewport: viewports[1])
+            + readerPins(itemBook(), [portraitVariant], viewport: viewports[2])
+            + readerPins(itemBook(rightToLeft: true),
+                         [("rtl", itemVariants[0].settings)], viewport: viewports[1])
+    }
+
+    private static func readerPins(
+        _ book: EPUBPublication, _ variants: [(name: String, settings: EPUBReaderSettings)],
+        viewport: CGSize
+    ) async throws -> [Pin] {
         // 判定済みにしておくと、読み込みと同時に画像項目の版面が決まる
         for index in book.readingOrder.indices { _ = book.isSingleImageItem(atSpineIndex: index) }
-        let view = EPUBReaderView(frame: NSRect(origin: .zero, size: viewports[1]))
+        let view = EPUBReaderView(frame: NSRect(origin: .zero, size: viewport))
         view.accessibilityIncreaseContrastOverride = false
         view.accessibilityDifferentiateWithoutColorOverride = false
         view.networkLockdown = NetworkLockdownRuleList(compile: { throw URLError(.unknown) })
@@ -360,7 +479,7 @@ final class SetupOptionsPinningTests: XCTestCase {
         view.spineLoadHandler = { _ in navigation }
         defer { view.unload() }
         var pins: [Pin] = []
-        for variant in itemVariants {
+        for variant in variants {
             for theme in [EPUBReaderTheme.light, .dark] {
                 var settings = variant.settings
                 settings.theme = theme
@@ -409,6 +528,14 @@ final class SetupOptionsPinningTests: XCTestCase {
         assertPinned(Self.metricsPins())
     }
 
+    func testNumberFormattingOfKeysIsPinned() {
+        assertPinned(Self.numberPins())
+    }
+
+    func testKeysOfDegenerateViewportsArePinned() {
+        assertPinned(Self.degeneratePins())
+    }
+
     func testSetupPlansArePinned() {
         assertPinned(Self.planPins())
     }
@@ -427,7 +554,8 @@ final class SetupOptionsPinningTests: XCTestCase {
 
     /// 対象を減らして素通りしないよう、固定値と対象の名前が過不足なく一致すること。
     func testEveryPinHasACounterpart() async throws {
-        let pins = Self.metricsPins() + Self.planPins() + Self.cssPins()
+        let pins = Self.metricsPins() + Self.numberPins() + Self.degeneratePins()
+            + Self.planPins() + Self.cssPins()
             + (try Self.offscreenPins()) + (try await Self.readerPins())
         if let path = ProcessInfo.processInfo.environment["WASHI_RECORD_SETUP_PINS"] {
             try Self.fixtureSource(pins).write(

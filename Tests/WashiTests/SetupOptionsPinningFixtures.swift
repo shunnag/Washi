@@ -82,6 +82,102 @@ enum SetupOptionsPins {
             ##"sha256:32d3247e28748eb20690fc7520356516934074da988024936f0a21f7fe5337a9"##,
         "css/typography/light+differentiate":
             ##"sha256:14b94b9b1c0afdda3049317959ba7687af81b8c2dcaf15010195ba4c9ebb4fa2"##,
+        "degenerate/inside-insets/auto/key":
+            ##"{"_washiMetrics":{"columnMode":0,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":50,"viewportWidth":60},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/inside-insets/auto/plan":
+            ##"sha256:62a4feba30349339ab5fe53087c199f5894a1d2b0adc94877f98a6c71f075e69"##,
+        "degenerate/inside-insets/auto/plan-full":
+            ##"sha256:fd5334a36bac1c6ccc3ce68adb1a43ea4433fb1830deca2827ef10e5573e16ed"##,
+        "degenerate/inside-insets/auto/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
+        "degenerate/inside-insets/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":50,"viewportWidth":60},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":true,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/inside-insets/double/plan":
+            ##"sha256:f244eadf1a40d09aada8d65c4d58ef8560758507e27d4c88fda1a857ce9f0121"##,
+        "degenerate/inside-insets/double/plan-full":
+            ##"sha256:0e3096b8572d8c80e45d37a766f8b910d111378836619530a1c757f2877c7515"##,
+        "degenerate/inside-insets/double/size":
+            ##"1.0x1.0 pages=2 spread=true gap=32.0 gutter=44.0"##,
+        "degenerate/inside-insets/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":50,"viewportWidth":60},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/inside-insets/single/plan":
+            ##"sha256:e7469b0bed76876c84b3c09d05140307dc1f6f3e232dc7013019a0f943146a87"##,
+        "degenerate/inside-insets/single/plan-full":
+            ##"sha256:897784d33ea2f9ed1ac507077b29f22ddf896922d2857215145b109ec3d0730a"##,
+        "degenerate/inside-insets/single/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
+        "degenerate/no-height/auto/key":
+            ##"{"_washiMetrics":{"columnMode":0,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":1440},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":91,"height":1,"keysEnabled":false,"spread":true,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1300}"##,
+        "degenerate/no-height/auto/plan":
+            ##"sha256:026952aedb779b2fcda4b30478900bc5df8cf389ce76a6eacd9d1c6bf0972fa6"##,
+        "degenerate/no-height/auto/plan-full":
+            ##"sha256:e95ba136cad4234b42ddb0339e02d003d41b51bd52d1000d75e20ce51880e4c9"##,
+        "degenerate/no-height/auto/size":
+            ##"1300.0x1.0 pages=2 spread=true gap=32.0 gutter=91.0"##,
+        "degenerate/no-height/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":1440},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":91,"height":1,"keysEnabled":false,"spread":true,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1300}"##,
+        "degenerate/no-height/double/plan":
+            ##"sha256:8ca5cf2391b2a4a5b45f28dc6bff3987735237a66fe634725e5c4e27b40979a1"##,
+        "degenerate/no-height/double/plan-full":
+            ##"sha256:422e3f0b6f45463a0d2e1cb509c09d47291165d12b7caa3af92dbbcad6e25ab4"##,
+        "degenerate/no-height/double/size":
+            ##"1300.0x1.0 pages=2 spread=true gap=32.0 gutter=91.0"##,
+        "degenerate/no-height/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":1440},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":94,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1348}"##,
+        "degenerate/no-height/single/plan":
+            ##"sha256:e7e2e5bb424355cceac1262958dc4d600d62f263b3242d7545e9e08d07919a5d"##,
+        "degenerate/no-height/single/plan-full":
+            ##"sha256:c4bec1e768b22134d7c24eab0505e0f35f2dd8a0a4a478c84a24e6a4751cf3bc"##,
+        "degenerate/no-height/single/size":
+            ##"1348.0x1.0 pages=1 spread=false gap=32.0 gutter=94.0"##,
+        "degenerate/subpixel/auto/key":
+            ##"{"_washiMetrics":{"columnMode":0,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0.25,"viewportWidth":0.5},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/subpixel/auto/plan":
+            ##"sha256:e0e4e732048ecddc22e7cfeef73ca70a05db9e54b6d75e2326425b3eaeafdb97"##,
+        "degenerate/subpixel/auto/plan-full":
+            ##"sha256:e0e4e732048ecddc22e7cfeef73ca70a05db9e54b6d75e2326425b3eaeafdb97"##,
+        "degenerate/subpixel/auto/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
+        "degenerate/subpixel/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0.25,"viewportWidth":0.5},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":true,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/subpixel/double/plan":
+            ##"sha256:00619fdca3decc12eb277dad8b4a21430946e46133456f875fe06e917a8cb354"##,
+        "degenerate/subpixel/double/plan-full":
+            ##"sha256:00619fdca3decc12eb277dad8b4a21430946e46133456f875fe06e917a8cb354"##,
+        "degenerate/subpixel/double/size":
+            ##"1.0x1.0 pages=2 spread=true gap=32.0 gutter=44.0"##,
+        "degenerate/subpixel/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0.25,"viewportWidth":0.5},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/subpixel/single/plan":
+            ##"sha256:c50fbf3a6d5607fc718efa7ea3c8cf2d3c4ebedcd7697271c2021873b1dc1390"##,
+        "degenerate/subpixel/single/plan-full":
+            ##"sha256:c50fbf3a6d5607fc718efa7ea3c8cf2d3c4ebedcd7697271c2021873b1dc1390"##,
+        "degenerate/subpixel/single/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
+        "degenerate/zero/auto/key":
+            ##"{"_washiMetrics":{"columnMode":0,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":0},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/zero/auto/plan":
+            ##"sha256:a3b5b8ee1b708ac0510431ed996e9de25d9b1be7938dcb7ab909246d3e3cafcd"##,
+        "degenerate/zero/auto/plan-full":
+            ##"sha256:a3b5b8ee1b708ac0510431ed996e9de25d9b1be7938dcb7ab909246d3e3cafcd"##,
+        "degenerate/zero/auto/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
+        "degenerate/zero/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":0},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":true,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/zero/double/plan":
+            ##"sha256:b3924b220d8c84b0b68ac20a6c4a102f67bcfe869b350f101a5be78068b4663a"##,
+        "degenerate/zero/double/plan-full":
+            ##"sha256:b3924b220d8c84b0b68ac20a6c4a102f67bcfe869b350f101a5be78068b4663a"##,
+        "degenerate/zero/double/size":
+            ##"1.0x1.0 pages=2 spread=true gap=32.0 gutter=44.0"##,
+        "degenerate/zero/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":0,"viewportWidth":0},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":44,"height":1,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":1}"##,
+        "degenerate/zero/single/plan":
+            ##"sha256:f97e90c0aeeebd51aee61169a53b9a68333deba4fd987a133240e5ba405b302e"##,
+        "degenerate/zero/single/plan-full":
+            ##"sha256:f97e90c0aeeebd51aee61169a53b9a68333deba4fd987a133240e5ba405b302e"##,
+        "degenerate/zero/single/size":
+            ##"1.0x1.0 pages=1 spread=false gap=32.0 gutter=44.0"##,
         "item/basic/0/census":
             ##"1328.0x792.0 {"_washiMetrics":{"columnMode":0,"singleBottom":52,"singleLeft":56,"singleRight":56,"singleTop":56,"spreadBottom":52,"spreadLeft":56,"spreadRight":56,"spreadTop":56,"viewportHeight":900,"viewportWidth":1440},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1,"gap":24,"gutter":93,"height":792,"keysEnabled":false,"skipPrintPageMarkers":true,"spread":true,"userCSS":"\/* setup-options-pin *\/","width":1328}"##,
         "item/basic/0/reader-dark":
@@ -274,6 +370,102 @@ enum SetupOptionsPins {
             ##"sha256:9921a1dd04ff13bb015dca5ddeddfea1cad6b76906e51b8ee3064641cc3e41b3"##,
         "item/colored/9/thumbnail-light":
             ##"sha256:441551be757b7ecaeb77c9dffc0b1f6f58c569fc1beafd8823f3514e6434cf83"##,
+        "item/portrait/0/census":
+            ##"sha256:63468d6816054ee02f9d028e72ca5a4e46c750561b913484e5c59c1ee7a3166c"##,
+        "item/portrait/0/reader-dark":
+            ##"sha256:a800d9c0bccd7da5e09d761c3c5f9b8bb8444a1a6df4e212a642dc50e7b882b5"##,
+        "item/portrait/0/reader-light":
+            ##"sha256:accf666242907c70e5998c62e7e8ea567008fe8f512370334e051d5e88fd75e0"##,
+        "item/portrait/0/thumbnail-dark":
+            ##"sha256:25d9c9d20aed6c52231311ee345b43c086d9355f8f90d0a04918b33a7fa87132"##,
+        "item/portrait/0/thumbnail-light":
+            ##"sha256:73a92ce864ea36fc3b66aeb3df1195e4d940bd14a94bffcd329ce8eb92c93a54"##,
+        "item/portrait/1/census":
+            ##"sha256:5e1728459ab84ca9e6ae9c07956c8063e76405dd28bbf4338ffbd92983d6346e"##,
+        "item/portrait/1/reader-dark":
+            ##"sha256:cbe5799a5c172696c5d7c96a70af41bdd3051fca56e6d3b4b17d72aa317aca97"##,
+        "item/portrait/1/reader-light":
+            ##"sha256:c01e47e2da60cda059dc113fc00b64cf3c8817f4c199f146c40811bce87abf1c"##,
+        "item/portrait/1/thumbnail-dark":
+            ##"sha256:d8700a41f59332ca10a17b27777aaa24d0c1677bd297cfe4b44e32adf65c0af6"##,
+        "item/portrait/1/thumbnail-light":
+            ##"sha256:960686dc0a8f1e598f46ab50e30a94ada11c7c5d73aa23fb91e98033ede5ca91"##,
+        "item/portrait/10/census":
+            ##"sha256:5ab4b7dbe59bf647daf020d6b46e4e00299de6a8c791fd11364a4c83123882b2"##,
+        "item/portrait/10/thumbnail-dark":
+            ##"sha256:7a3233ca82c88861e011af7bcbe4931f922eeee5094c52f53e45b6751794181e"##,
+        "item/portrait/10/thumbnail-light":
+            ##"sha256:947b8250ce2dcf3ea413369d1a0a3f9feb3a51c877f67a95d6baa949cf460854"##,
+        "item/portrait/2/census":
+            ##"sha256:63468d6816054ee02f9d028e72ca5a4e46c750561b913484e5c59c1ee7a3166c"##,
+        "item/portrait/2/reader-dark":
+            ##"sha256:a800d9c0bccd7da5e09d761c3c5f9b8bb8444a1a6df4e212a642dc50e7b882b5"##,
+        "item/portrait/2/reader-light":
+            ##"sha256:accf666242907c70e5998c62e7e8ea567008fe8f512370334e051d5e88fd75e0"##,
+        "item/portrait/2/thumbnail-dark":
+            ##"sha256:25d9c9d20aed6c52231311ee345b43c086d9355f8f90d0a04918b33a7fa87132"##,
+        "item/portrait/2/thumbnail-light":
+            ##"sha256:73a92ce864ea36fc3b66aeb3df1195e4d940bd14a94bffcd329ce8eb92c93a54"##,
+        "item/portrait/3/reader-dark":
+            ##"sha256:a8e760864b265b38404a3f036261c16e969c084bc529130bb811a688f698984e"##,
+        "item/portrait/3/reader-light":
+            ##"sha256:853e41ff9d41203ca3b6bc451f207f644c9b87617102fad060384afdbdf274f2"##,
+        "item/portrait/4/census":
+            ##"sha256:923dd3903c084d7a23775472e94678cee459f8a8132b50bd8ba2078856e1bcb1"##,
+        "item/portrait/4/reader-dark":
+            ##"sha256:52ddaa0a464819b063494bc2a687da9e071c98cb759956be9ae740cc94bfde27"##,
+        "item/portrait/4/reader-light":
+            ##"sha256:2e132a3a5b545f00fbe0501e7ac3a3bdfcdca342faa4ca94d07c134940b2c63c"##,
+        "item/portrait/4/thumbnail-dark":
+            ##"sha256:8e14d93aa9530e96f16d507ef51b75eb9dd973a8b304ce1f7d24f2a23cfef3c3"##,
+        "item/portrait/4/thumbnail-light":
+            ##"sha256:255d03ce14dfda294bf55d7193d4bb19683a8cb29fc3001381f7a9266e3ad1de"##,
+        "item/portrait/5/census":
+            ##"sha256:5e1728459ab84ca9e6ae9c07956c8063e76405dd28bbf4338ffbd92983d6346e"##,
+        "item/portrait/5/reader-dark":
+            ##"sha256:cbe5799a5c172696c5d7c96a70af41bdd3051fca56e6d3b4b17d72aa317aca97"##,
+        "item/portrait/5/reader-light":
+            ##"sha256:c01e47e2da60cda059dc113fc00b64cf3c8817f4c199f146c40811bce87abf1c"##,
+        "item/portrait/5/thumbnail-dark":
+            ##"sha256:d8700a41f59332ca10a17b27777aaa24d0c1677bd297cfe4b44e32adf65c0af6"##,
+        "item/portrait/5/thumbnail-light":
+            ##"sha256:960686dc0a8f1e598f46ab50e30a94ada11c7c5d73aa23fb91e98033ede5ca91"##,
+        "item/portrait/6/census":
+            ##"sha256:63468d6816054ee02f9d028e72ca5a4e46c750561b913484e5c59c1ee7a3166c"##,
+        "item/portrait/6/reader-dark":
+            ##"sha256:a800d9c0bccd7da5e09d761c3c5f9b8bb8444a1a6df4e212a642dc50e7b882b5"##,
+        "item/portrait/6/reader-light":
+            ##"sha256:accf666242907c70e5998c62e7e8ea567008fe8f512370334e051d5e88fd75e0"##,
+        "item/portrait/6/thumbnail-dark":
+            ##"sha256:25d9c9d20aed6c52231311ee345b43c086d9355f8f90d0a04918b33a7fa87132"##,
+        "item/portrait/6/thumbnail-light":
+            ##"sha256:73a92ce864ea36fc3b66aeb3df1195e4d940bd14a94bffcd329ce8eb92c93a54"##,
+        "item/portrait/7/census":
+            ##"sha256:92226e8f9fb3d2273bd30f826cd35929a6d618897b08e6728f9c254079b3d288"##,
+        "item/portrait/7/reader-dark":
+            ##"sha256:a00465b87d00ca16c1945b9c1363426cab34a2b0709224d1e1cd05fb1e11b249"##,
+        "item/portrait/7/reader-light":
+            ##"sha256:40f82d0a120dea22e7dee6db3690b9912dd355d4c8973aa1318e216d0c3d0016"##,
+        "item/portrait/7/thumbnail-dark":
+            ##"sha256:dfd6aabc84aef32c6fef94676d08f056f82dbf2f5a43f4b466246791bad1a4b5"##,
+        "item/portrait/7/thumbnail-light":
+            ##"sha256:bb4c369d75651bf7e0586327b6a96e34509e315b5475150afce67cc51d2c4ec4"##,
+        "item/portrait/8/census":
+            ##"sha256:a1ceb1de79be472ea63f929e8db16faff630e5b8355c1ba328c1209590cf53c1"##,
+        "item/portrait/8/reader-dark":
+            ##"sha256:8205935ae1855d668804df794b0329fd47d3592f53e3cfff8e61039633e9c3c2"##,
+        "item/portrait/8/reader-light":
+            ##"sha256:59c93fe9f49bdffa4f8d8a678802c86029709de919fcc90013a0246098c80e5f"##,
+        "item/portrait/8/thumbnail-dark":
+            ##"sha256:aafc9b0e30688532c68c0c3e404e73cdb1e0d2d0b65cf8ba11c91e35f8ee193c"##,
+        "item/portrait/8/thumbnail-light":
+            ##"sha256:3fdfaa24c61f514ce64f617d72add9b943b747fe0ff6b156a755defab32e872d"##,
+        "item/portrait/9/census":
+            ##"sha256:30f23f34fc8edea97638d221e46577e3a7f039f04acbe0bbac4a894dc1cddf29"##,
+        "item/portrait/9/thumbnail-dark":
+            ##"sha256:14d0eaa03f0ba4e003b98019ea331da9b9fd41f844edf8d193f320f06ba6f54a"##,
+        "item/portrait/9/thumbnail-light":
+            ##"sha256:8e5b43d7effba91fb989ed46ef518290f9f2806802527ccbe67bc1deee3140fc"##,
         "item/readable/0/census":
             ##"sha256:ba7f7fb49c3437afa65934f82b9dbb6f4d9f52bda3e51d67d6fb7a2b9a265f61"##,
         "item/readable/0/reader-dark":
@@ -370,6 +562,102 @@ enum SetupOptionsPins {
             ##"sha256:41716861718e2b342df5089dcc0948a53d0174087cbdc23bdc9c7e7744ffd170"##,
         "item/readable/9/thumbnail-light":
             ##"sha256:6f35acb0034be73a700c2c849b9e0abd9258cc779125a42b81d1bb3233c04f6b"##,
+        "item/rtl/0/census":
+            ##"sha256:17a34992696d460f5230febb21fd025d8414356013a5cf9451c53a4c1ac1b006"##,
+        "item/rtl/0/reader-dark":
+            ##"sha256:6d60c94a21b2574cc7321088e890c8e5b7cb826aa7cedbde36c9c62068743f1d"##,
+        "item/rtl/0/reader-light":
+            ##"sha256:20e9794564a6ebe42f6f865824f5a46a89b1d81db0d2a03880f62e08aa3e9325"##,
+        "item/rtl/0/thumbnail-dark":
+            ##"sha256:b75bf5d7ddcae5123541c4d701feee9d8bc632aa5bada165de5c76dcf0f824a6"##,
+        "item/rtl/0/thumbnail-light":
+            ##"sha256:4959e5b04d6b702957ded75cafd2a40902e1c2c03a59f126c46df3f40175c7d2"##,
+        "item/rtl/1/census":
+            ##"sha256:a2cb76eca7ba279455b13e7b8f723428cae1178e1329d0ebd94d5b04ad19cb54"##,
+        "item/rtl/1/reader-dark":
+            ##"sha256:24eb12840b58bab6c2ba8469349d564ef3c29744a80a4ccd89a0271146cd1092"##,
+        "item/rtl/1/reader-light":
+            ##"sha256:4382512ba541d0b4a3183f5c5b37b57cafd137bd0508fbe89ce4a0dff301d918"##,
+        "item/rtl/1/thumbnail-dark":
+            ##"sha256:6a08215aa5ddda09e5a66bbcae64986d5b0eac79592de906cdb54024e6ec6287"##,
+        "item/rtl/1/thumbnail-light":
+            ##"sha256:7b425bce41fdf0b24dcebbe6d0e8e7281929f9a76723cc146ba9a03557a63b4e"##,
+        "item/rtl/10/census":
+            ##"sha256:4bb262740ef3323f6c23011f1c43d13790809c4ab2f1ab18dd5aa9e246e89499"##,
+        "item/rtl/10/thumbnail-dark":
+            ##"sha256:103393770e6ea82edb8ff75bf97aaa849655d66e609c89b85c229707d7ed3242"##,
+        "item/rtl/10/thumbnail-light":
+            ##"sha256:53f55853006480b07cf663fda0c200923a72cd5422945dc9316749bbf45dae54"##,
+        "item/rtl/2/census":
+            ##"sha256:ea2d614f67402f5596b29653755b8c9575f3eee12771a309505e0a0c98504094"##,
+        "item/rtl/2/reader-dark":
+            ##"sha256:b493ad4dbbdd01af7fca79e744fc50fa49bf955f1b7f95ee8214af7cf8332185"##,
+        "item/rtl/2/reader-light":
+            ##"sha256:720d1add67f8dae57643fe987e8ee1815b765279f61a3862e2a96f1b4f22f12f"##,
+        "item/rtl/2/thumbnail-dark":
+            ##"sha256:ed5e6e69f90df5dd161e6068e079beb2921e545f131d6428534c67ba962ba20c"##,
+        "item/rtl/2/thumbnail-light":
+            ##"sha256:4957355a415b423182d98c2db965b4c62efd84bacb99330390b46b7164182a8a"##,
+        "item/rtl/3/reader-dark":
+            ##"sha256:50d680280a1a3050a1150c6370fcb8a97e39823144464831e203784aecbce5a4"##,
+        "item/rtl/3/reader-light":
+            ##"sha256:b9e239ce7e65fcc46df5cfb52a76b501e2b3f6551eb3cfc9eb19cdee6786dee2"##,
+        "item/rtl/4/census":
+            ##"sha256:5663698a1109d3593be14e9e87209984cef4291663e78acd47159aba8659e0be"##,
+        "item/rtl/4/reader-dark":
+            ##"sha256:031f76189a0c6fd99abdd0d709962df0ced43dfd996ca0967722fdf5053365d4"##,
+        "item/rtl/4/reader-light":
+            ##"sha256:d27a03f4bfac635d048ea4a3a64a30dd5a26ec7268673e76b0333b8edf1d88e5"##,
+        "item/rtl/4/thumbnail-dark":
+            ##"sha256:c553d98e09f5dec517e6a0e5ead5dfa53b7fb07234637dc81be27fe53b34d033"##,
+        "item/rtl/4/thumbnail-light":
+            ##"sha256:947dde7b1f4bc2c14deef35ae7168420e9e282dbb00ba08b88b7af1cf6bf88fe"##,
+        "item/rtl/5/census":
+            ##"sha256:a2cb76eca7ba279455b13e7b8f723428cae1178e1329d0ebd94d5b04ad19cb54"##,
+        "item/rtl/5/reader-dark":
+            ##"sha256:24eb12840b58bab6c2ba8469349d564ef3c29744a80a4ccd89a0271146cd1092"##,
+        "item/rtl/5/reader-light":
+            ##"sha256:4382512ba541d0b4a3183f5c5b37b57cafd137bd0508fbe89ce4a0dff301d918"##,
+        "item/rtl/5/thumbnail-dark":
+            ##"sha256:6a08215aa5ddda09e5a66bbcae64986d5b0eac79592de906cdb54024e6ec6287"##,
+        "item/rtl/5/thumbnail-light":
+            ##"sha256:7b425bce41fdf0b24dcebbe6d0e8e7281929f9a76723cc146ba9a03557a63b4e"##,
+        "item/rtl/6/census":
+            ##"sha256:17a34992696d460f5230febb21fd025d8414356013a5cf9451c53a4c1ac1b006"##,
+        "item/rtl/6/reader-dark":
+            ##"sha256:6d60c94a21b2574cc7321088e890c8e5b7cb826aa7cedbde36c9c62068743f1d"##,
+        "item/rtl/6/reader-light":
+            ##"sha256:20e9794564a6ebe42f6f865824f5a46a89b1d81db0d2a03880f62e08aa3e9325"##,
+        "item/rtl/6/thumbnail-dark":
+            ##"sha256:b75bf5d7ddcae5123541c4d701feee9d8bc632aa5bada165de5c76dcf0f824a6"##,
+        "item/rtl/6/thumbnail-light":
+            ##"sha256:4959e5b04d6b702957ded75cafd2a40902e1c2c03a59f126c46df3f40175c7d2"##,
+        "item/rtl/7/census":
+            ##"sha256:e744a498a13e1d321a9a803dd2009d288d6f20cc33732cfad93d22ab096d75bb"##,
+        "item/rtl/7/reader-dark":
+            ##"sha256:c939dbb13669f2489eb00bc2ae9d00948ad98c5065009e9994ca0f0d57ab6b5e"##,
+        "item/rtl/7/reader-light":
+            ##"sha256:4277a7c4883fa93b664936cecb66d6f66028fb92e61909d8fb03b02994998cc6"##,
+        "item/rtl/7/thumbnail-dark":
+            ##"sha256:562a1f27bc54ecccf78ffd5937fa03411e859dc1aff233ba7bd783fce8dc5d9b"##,
+        "item/rtl/7/thumbnail-light":
+            ##"sha256:616e4c40d5d0ca31792aafa4262d9eb7acc5c59bd6e177f9514a92da8de407cd"##,
+        "item/rtl/8/census":
+            ##"sha256:36cd626fd7ff5803965b707d7594cadcbb4b500fdb021a8d091c93d024b9d083"##,
+        "item/rtl/8/reader-dark":
+            ##"sha256:35a565d2d8a5b19d8ea46e6f79e1f1b7be91f336fb660f7a33b0c374ed234aa0"##,
+        "item/rtl/8/reader-light":
+            ##"sha256:6e30932fa31c2d71ca2b90539a345e16aab6771d0229743be67f986b6aae6e2c"##,
+        "item/rtl/8/thumbnail-dark":
+            ##"sha256:321f3869d89c4d9572f39b187fa389ddf2532c02c631eb3e618e9e6d62ab701f"##,
+        "item/rtl/8/thumbnail-light":
+            ##"sha256:39e91cb55e860957bfe056d82240c6d631a4986492077dab592af59ff48dbbf9"##,
+        "item/rtl/9/census":
+            ##"sha256:fff4da0b78666a1489cee98ac1fc9c0d5152bba61a55757cbc04f4d51159c308"##,
+        "item/rtl/9/thumbnail-dark":
+            ##"sha256:72dc3922d700b331f4f55b173e26aff66fc11159081e3d799550d11ed9cacfc6"##,
+        "item/rtl/9/thumbnail-light":
+            ##"sha256:3e3795fa0a562bd16d4d317cbcd753a5ef5a41ed015d4b7489502bb145566d5d"##,
         "item/typography/0/census":
             ##"sha256:56e6fed2a82f6bcaf5e66c6575efa89d43e1330e6f23d5327300293e597af5da"##,
         "item/typography/0/reader-dark":
@@ -554,10 +842,64 @@ enum SetupOptionsPins {
             ##"{"_washiMetrics":{"columnMode":1,"singleBottom":36,"singleLeft":48,"singleRight":44,"singleTop":40,"spreadBottom":28,"spreadLeft":72,"spreadRight":68,"spreadTop":32,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"@layer washi-reader-default { :where(html) { font-family: \"Hiragino Mincho ProN\", serif; } }\n","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.25,"gap":32,"gutter":50,"height":524,"keysEnabled":false,"spread":false,"userCSS":"@namespace epub url(http:\/\/www.idpf.org\/2007\/ops);\naside[epub|type~=\"footnote\"], aside[epub|type~=\"endnote\"], aside[epub|type~=\"rearnote\"], aside[role=\"doc-footnote\"], aside[role=\"doc-endnote\"] { display: none !important; }\n\/* washi-font-scale: 1.25 *\/\nhtml { --washi-line-height-scale: 1.5; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.125em !important; }\np { margin-block-end: 0.5em !important; }\nbody, body *:not(code):not(pre):not(kbd):not(samp) { font-family: \"Quote\\\" Back\\\\slash改行\", serif !important; }\nrt, rp { display: none !important; }\np { text-indent: 1em; } \/* 利用者 <\/style> *\/","width":708}"##,
         "metrics/typography/single/size":
             ##"708.0x524.0 pages=1 spread=false gap=32.0 gutter=50.0"##,
+        "number/all/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":7.7699999999999996,"spreadLeft":61.899999999999999,"spreadRight":48.200000000000003,"spreadTop":5.5499999999999998,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":18.600000000000001,"gutter":82,"height":786,"keysEnabled":false,"spread":true,"userCSS":"\/* washi-font-scale: 1.1 *\/\nhtml { --washi-line-height-scale: 1.7; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.05em !important; }\n","width":1170}"##,
+        "number/all/double/plan":
+            ##"1170.3000000000002x786.5799999999999 {"_washiMetrics":{"columnMode":2,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":7.7699999999999996,"spreadLeft":61.899999999999999,"spreadRight":48.200000000000003,"spreadTop":5.5499999999999998,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":18.600000000000001,"gutter":82,"height":786,"keysEnabled":false,"spread":true,"userCSS":"\/* washi-font-scale: 1.1 *\/\nhtml { --washi-line-height-scale: 1.7; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.05em !important; }\n","width":1170}"##,
+        "number/all/double/size":
+            ##"1170.3x786.58 pages=2 spread=true gap=18.6 gutter=82.0"##,
+        "number/all/double/themed":
+            ##"sha256:f8a23d8fcd7e192f691881073dc5c6dc6e5972a588957ec7716836f90a443a20"##,
+        "number/all/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":7.7699999999999996,"spreadLeft":61.899999999999999,"spreadRight":48.200000000000003,"spreadTop":5.5499999999999998,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":18.600000000000001,"gutter":52,"height":587,"keysEnabled":false,"spread":false,"userCSS":"\/* washi-font-scale: 1.1 *\/\nhtml { --washi-line-height-scale: 1.7; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.05em !important; }\n","width":746}"##,
+        "number/all/single/plan":
+            ##"746.0x587.6 {"_washiMetrics":{"columnMode":1,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":7.7699999999999996,"spreadLeft":61.899999999999999,"spreadRight":48.200000000000003,"spreadTop":5.5499999999999998,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":18.600000000000001,"gutter":52,"height":587,"keysEnabled":false,"spread":false,"userCSS":"\/* washi-font-scale: 1.1 *\/\nhtml { --washi-line-height-scale: 1.7; }\nbody * { line-height: calc(var(--washi-line-height-base, 1.6) * var(--washi-line-height-scale)) !important; }\nhtml:not(.washi-vertical) body, html:not(.washi-vertical) body * { letter-spacing: 0.05em !important; }\n","width":746}"##,
+        "number/all/single/size":
+            ##"746.0x587.6 pages=1 spread=false gap=18.6 gutter=52.0"##,
+        "number/all/single/themed":
+            ##"sha256:7662d5b416e7f96440bae1a2814fe7bf06c4bb6649cef33a9c2d4990308d2656"##,
+        "number/insets/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":0.10000000000000001,"spreadLeft":20.699999999999999,"spreadRight":33.299999999999997,"spreadTop":12.300000000000001,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1,"gap":24,"gutter":86,"height":787,"keysEnabled":false,"spread":true,"userCSS":"","width":1226}"##,
+        "number/insets/double/plan":
+            ##"1226.4x787.5 {"_washiMetrics":{"columnMode":2,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":0.10000000000000001,"spreadLeft":20.699999999999999,"spreadRight":33.299999999999997,"spreadTop":12.300000000000001,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1,"gap":24,"gutter":86,"height":787,"keysEnabled":false,"spread":true,"userCSS":"","width":1226}"##,
+        "number/insets/double/size":
+            ##"1226.4x787.5 pages=2 spread=true gap=24.0 gutter=86.0"##,
+        "number/insets/double/themed":
+            ##"sha256:91ca1149513843e73e9d76e79bef505dc316482cf7079ba3f2a5d7d265e28ac0"##,
+        "number/insets/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":0.10000000000000001,"spreadLeft":20.699999999999999,"spreadRight":33.299999999999997,"spreadTop":12.300000000000001,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1,"gap":24,"gutter":52,"height":587,"keysEnabled":false,"spread":false,"userCSS":"","width":746}"##,
+        "number/insets/single/plan":
+            ##"746.0x587.6 {"_washiMetrics":{"columnMode":1,"singleBottom":0.10000000000000001,"singleLeft":20.699999999999999,"singleRight":33.299999999999997,"singleTop":12.300000000000001,"spreadBottom":0.10000000000000001,"spreadLeft":20.699999999999999,"spreadRight":33.299999999999997,"spreadTop":12.300000000000001,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1,"gap":24,"gutter":52,"height":587,"keysEnabled":false,"spread":false,"userCSS":"","width":746}"##,
+        "number/insets/single/size":
+            ##"746.0x587.6 pages=1 spread=false gap=24.0 gutter=52.0"##,
+        "number/insets/single/themed":
+            ##"sha256:c939b9f6108948a23786fba0a81cf2606b9af465448d2c4b9c9f8b86924c09ce"##,
+        "number/scale/double/key":
+            ##"{"_washiMetrics":{"columnMode":2,"singleBottom":52,"singleLeft":56,"singleRight":56,"singleTop":56,"spreadBottom":52,"spreadLeft":56,"spreadRight":56,"spreadTop":56,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":24,"gutter":82,"height":691,"keysEnabled":false,"spread":true,"userCSS":"\/* washi-font-scale: 1.1 *\/\n","width":1168}"##,
+        "number/scale/double/plan":
+            ##"1168.4x691.9 {"_washiMetrics":{"columnMode":2,"singleBottom":52,"singleLeft":56,"singleRight":56,"singleTop":56,"spreadBottom":52,"spreadLeft":56,"spreadRight":56,"spreadTop":56,"viewportHeight":799.89999999999998,"viewportWidth":1280.4000000000001},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":24,"gutter":82,"height":691,"keysEnabled":false,"spread":true,"userCSS":"\/* washi-font-scale: 1.1 *\/\n","width":1168}"##,
+        "number/scale/double/size":
+            ##"1168.4x691.9 pages=2 spread=true gap=24.0 gutter=82.0"##,
+        "number/scale/double/themed":
+            ##"sha256:3b04337c1556f548835c1a2f47f356c3ff20353c815452852e147373b66ec602"##,
+        "number/scale/single/key":
+            ##"{"_washiMetrics":{"columnMode":1,"singleBottom":52,"singleLeft":56,"singleRight":56,"singleTop":56,"spreadBottom":52,"spreadLeft":56,"spreadRight":56,"spreadTop":56,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":24,"gutter":48,"height":492,"keysEnabled":false,"spread":false,"userCSS":"\/* washi-font-scale: 1.1 *\/\n","width":688}"##,
+        "number/scale/single/plan":
+            ##"688.0x492.0 {"_washiMetrics":{"columnMode":1,"singleBottom":52,"singleLeft":56,"singleRight":56,"singleTop":56,"spreadBottom":52,"spreadLeft":56,"spreadRight":56,"spreadTop":56,"viewportHeight":600,"viewportWidth":800},"allowsScriptedContent":false,"defaultFontCSS":"","engine":5,"fixedLayout":false,"flow":"auto","fontScale":1.1000000000000001,"gap":24,"gutter":48,"height":492,"keysEnabled":false,"spread":false,"userCSS":"\/* washi-font-scale: 1.1 *\/\n","width":688}"##,
+        "number/scale/single/size":
+            ##"688.0x492.0 pages=1 spread=false gap=24.0 gutter=48.0"##,
+        "number/scale/single/themed":
+            ##"sha256:0fe731004ecc4424f87f1967fb29e92ecb5cc82b83aab03094b82606f8e04cbd"##,
+        "number/scale/sweep":
+            ##"sha256:7de6e6d00676abde273915ac04ba5412df57795501ebfbc34996c8efaddd751c"##,
         "plan/colored/matrix":
             ##"sha256:fb5b2c67a19c1807e717b78adb6d502b7159bb36f44d254478bcad2faad59d1f"##,
         "plan/default/matrix":
             ##"sha256:7a2b1b62997bac1038ef9afe617bee8d5361c8890684538d1609b02deea294dd"##,
+        "plan/empty/auto":
+            ##"0.0x0.0 {"flow":"auto"}"##,
+        "plan/empty/scrolled-doc":
+            ##"0.0x0.0 {"flow":"scrolled-doc","spread":false}"##,
         "plan/legacy/auto":
             ##"600.0x500.0 {"engine":4,"flow":"auto","height":500,"spread":true,"width":600}"##,
         "plan/legacy/scrolled-doc":
