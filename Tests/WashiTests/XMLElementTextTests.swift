@@ -30,9 +30,37 @@ final class XMLElementTextTests: XCTestCase {
         ] {
             let xml = "<html><body>\(body)</body></html>"
             let content = try XCTUnwrap(try root(xml).firstDescendant(localName: "body"))
-            XCTAssertEqual(!content.normalizedVisibleText.isEmpty, isVisible, body)
+            XCTAssertEqual(content.hasVisibleText, isVisible, body)
             XCTAssertEqual(try WashiXML.rejectsSingleImageDocument(Data(xml.utf8)), isVisible, body)
         }
+    }
+
+    /// Washi-6ui: 空白の判定は、以前の「全文をつなぎ、空白で区切って残りを見る」式と
+    /// 同じ答えになる。空白かどうかが食い違いやすい文字を 1 つずつ確かめる。
+    func testVisibleTextTreatsWhitespaceAsTheJoinedTextDid() throws {
+        func joinedText(_ element: XMLElement) -> String {
+            (element.children ?? []).map { node in
+                if let child = node as? XMLElement { return joinedText(child) }
+                return node.kind == .text ? (node.stringValue ?? "") : ""
+            }.joined()
+        }
+        let scalars: [UInt32] = [
+            0x09, 0x0A, 0x0D, 0x20, 0x85, 0xA0, 0xAD, 0x0301, 0x1680, 0x180E, 0x2000, 0x200A,
+            0x200B, 0x200D, 0x2028, 0x2029, 0x202F, 0x205F, 0x2060, 0x3000, 0x3042, 0xFEFF,
+            0x1F600,
+        ]
+        for scalar in scalars {
+            let reference = "&#x\(String(scalar, radix: 16));"
+            for body in [reference, " \(reference)", "\r\n\(reference)", " <b> </b>\(reference)<i/>",
+                         "<b>\(reference)</b>", "<!--本文--> <b/>\(reference)"] {
+                let element = try root("<body>\(body)</body>")
+                let words = joinedText(element).components(separatedBy: .whitespacesAndNewlines)
+                XCTAssertEqual(element.hasVisibleText, words.contains { !$0.isEmpty }, body)
+            }
+        }
+        XCTAssertFalse(try root("<body/>").hasVisibleText)
+        XCTAssertFalse(try root("<body> <p> </p> </body>").hasVisibleText)
+        XCTAssertTrue(try root("<body> <p> </p> <p><![CDATA[a]]></p></body>").hasVisibleText)
     }
 
     /// Washi-6ui: 目次の文字列は本文抽出と同じ規則で読まない要素を除く。

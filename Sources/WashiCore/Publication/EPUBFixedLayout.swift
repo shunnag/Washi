@@ -426,7 +426,7 @@ extension EPUBPublication {
         guard let body = root.firstDescendant(localName: "body") else { return nil }
         // cooViewer-oxr.6: ReaderScripts と同じ可視テキスト・同一 src の判定。
         // style/script や隠された代替文、KCC のパネル用複製で表紙を除外しない。
-        guard body.normalizedVisibleText.isEmpty else { return nil }
+        guard !body.hasVisibleText else { return nil }
         let imgs = body.descendants(localName: "img")
         let svgImages = body.descendants(localName: "svg").flatMap { $0.descendants(localName: "image") }
         let sources = imgs.map { $0.attr("src") } + svgImages.map(\.xlinkHref)

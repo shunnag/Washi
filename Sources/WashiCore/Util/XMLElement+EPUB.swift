@@ -180,33 +180,37 @@ extension XMLElement {
     }
 
     // cooViewer-oxr.6/7: 画像ページ判定専用。非本文の要素と非表示の代替文を
-    // 除く。Core では外部 CSS は評価しない。
-    var normalizedVisibleText: String {
-        func text(in element: XMLElement, insideSVG: Bool) -> String {
+    // 除いて、空白以外の文字があるか。Core では外部 CSS は評価しない。
+    // 見つけた時点で打ち切り、本文の文字列は組み立てない(Washi-6ui)。
+    // 空白は走査側(foundCharacters)と同じく Unicode スカラーごとに調べる。
+    var hasVisibleText: Bool {
+        func search(_ element: XMLElement, insideSVG: Bool) -> Bool {
             let name = element.localName?.lowercased() ?? ""
             let isSVG = insideSVG || name == "svg"
             if VisibleTextRule.hidesContent(
                 ofElement: name, insideSVG: isSVG,
                 isMarkedHidden: element.attribute(forName: "hidden") != nil,
                 inlineStyle: element.attr("style")) {
-                return ""
+                return false
             }
-            return (element.children ?? []).map { node in
+            for node in element.children ?? [] {
                 if let child = node as? XMLElement {
-                    return text(in: child, insideSVG: isSVG)
+                    if search(child, insideSVG: isSVG) { return true }
+                } else if node.kind == .text, let text = node.stringValue,
+                          text.unicodeScalars.contains(where: {
+                              !CharacterSet.whitespacesAndNewlines.contains($0)
+                          }) {
+                    return true
                 }
-                return node.kind == .text ? (node.stringValue ?? "") : ""
-            }.joined()
+            }
+            return false
         }
-        return text(in: self, insideSVG: false)
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        return search(self, insideSVG: false)
     }
 }
 
 /// 画像だけの文書かを調べるときに、見える本文に数えない要素の規則。DOM の判定
-/// (`normalizedVisibleText`)と、DOM を作る前に除外する SAX の走査
+/// (`hasVisibleText`)と、DOM を作る前に除外する SAX の走査
 /// (`WashiXML.rejectsSingleImageDocument`)が共有する。食い違うと、走査が除外した
 /// 文書を DOM の判定だけが画像ページと答えうる(Washi-6ui)。
 /// JS の hasVisibleText(ReaderScripts)も同じ規則を持ち、WebKit ではさらに
