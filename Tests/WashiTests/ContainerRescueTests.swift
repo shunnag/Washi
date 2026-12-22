@@ -64,6 +64,45 @@ final class ContainerRescueTests: XCTestCase {
         XCTAssertEqual(String(data: css.data, encoding: .utf8), "body{color:#000}")
     }
 
+    /// Washi-6ui: 名前の大文字小文字が違う META-INF の任意ファイルも、ルート接頭辞の
+    /// 有無によらず見つかる(暗号化の宣言を見落とさない)。
+    func testCaseMismatchedEncryptionDeclarationIsFound() throws {
+        let encryption = """
+            <?xml version="1.0"?>
+            <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+                xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+              <enc:EncryptedData>
+                <enc:EncryptionMethod Algorithm="urn:example:unknown"/>
+                <enc:CipherData><enc:CipherReference URI="OEBPS/style.css"/></enc:CipherData>
+              </enc:EncryptedData>
+            </encryption>
+            """
+        for prefix in ["", "Book/"] {
+            for name in ["META-INF/encryption.xml", "meta-inf/Encryption.xml"] {
+                let book = try EPUBPublication(
+                    data: ZipBuilder.build(
+                        entries(prefix: prefix) + [(prefix + name, Data(encryption.utf8))]),
+                    displayURL: URL(fileURLWithPath: "/tmp/rescue-encryption.epub"))
+                XCTAssertEqual(book.encryption.unknownEncryptedResources,
+                               ["OEBPS/style.css": "urn:example:unknown"], prefix + name)
+            }
+        }
+    }
+
+    /// Washi-6ui: 本を開く間、全パスの列挙は 1 度で済む(接頭辞の検出と小文字の索引が
+    /// 同じ一覧を使う。フォルダの本ではディレクトリの走査なので重い)。
+    func testOpeningListsTheContainerOnce() throws {
+        for prefix in ["", "わたしの本/"] {
+            let reader = ListingCountingReader(base: ZipContainerReader(
+                archive: try ZipArchive(data: ZipBuilder.build(entries(prefix: prefix)))))
+            let book = try EPUBPublication(
+                url: URL(fileURLWithPath: "/tmp/rescue-listing.epub"), reader: reader)
+            XCTAssertNoThrow(try book.resource(at: "OEBPS/text/c.xhtml"))
+            XCTAssertThrowsError(try book.resource(at: "OEBPS/missing.xhtml"))
+            XCTAssertEqual(reader.listingCount, 1, prefix)
+        }
+    }
+
     /// Washi-6ui: 展開前に調べる大きさは、読み取りと同じエントリのもの。
     /// どの救済を通っても読み取ったバイト数と一致し、読めないパスでは nil になる。
     func testDeclaredSizeFollowsTheSameResolutionAsRead() throws {
@@ -150,4 +189,26 @@ final class ContainerRescueTests: XCTestCase {
         XCTAssertEqual(book.readingOrder.count, 1)
         XCTAssertNoThrow(try book.resource(at: "OEBPS/style.css"))
     }
+}
+
+private final class ListingCountingReader: ContainerReader, @unchecked Sendable {
+    private let base: ZipContainerReader
+    private let lock = NSLock()
+    private var count = 0
+
+    init(base: ZipContainerReader) { self.base = base }
+
+    var listingCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+    var allPaths: [String] {
+        lock.lock()
+        count += 1
+        lock.unlock()
+        return base.allPaths
+    }
+    func exists(_ path: String) -> Bool { base.exists(path) }
+    func read(_ path: String) throws -> Data { try base.read(path) }
 }

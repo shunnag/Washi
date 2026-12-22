@@ -220,66 +220,48 @@ func optionalContainerData(_ reader: any ContainerReader, at path: String) throw
 
 /// cooViewer-oxr.46 C44: 自炊層に多い梱包ミスを、厳密な解決が外れたときだけ
 /// 救済する包み。ルート接頭辞(フォルダごと圧縮)・大文字小文字違いの一意一致を
-/// 扱う。正しい本では最初の完全一致で抜け、小文字索引も最初の不一致まで作らない。
+/// 扱う。正しいパスは最初の完全一致で抜ける。
 struct RescuingContainerReader: ContainerReader {
-    /// 小文字索引を最初の厳密解決の失敗時まで遅延構築する。
-    private final class LazyCaseInsensitiveIndex: @unchecked Sendable {
-        private let lock = NSLock()
-        private let base: any ContainerReader
-        private var cached: [String: String]?
-
-        init(base: any ContainerReader) { self.base = base }
-
-        var table: [String: String] {
-            lock.lock()
-            if let cached { lock.unlock(); return cached }
-            lock.unlock()
-            let built = Self.build(from: base.allPaths)
-            lock.lock()
-            if let existing = cached { lock.unlock(); return existing }
-            cached = built
-            lock.unlock()
-            return built
-        }
-
-        private static func build(from paths: [String]) -> [String: String] {
-            // OPF の href は大文字小文字が食い違うことがある。一意に定まる場合だけ
-            // 救済し、複数候補があるときは曖昧なので手を出さない。
-            var table: [String: String] = [:]
-            table.reserveCapacity(paths.count)
-            var ambiguous: Set<String> = []
-            for path in paths {
-                let key = path.lowercased()
-                if ambiguous.contains(key) { continue }
-                if table.updateValue(path, forKey: key) != nil {
-                    table[key] = nil
-                    ambiguous.insert(key)
-                }
-            }
-            return table
-        }
-    }
-
     private let base: any ContainerReader
     /// 全エントリが共有する余分な先頭ディレクトリ("book/" 等。無ければ空)
     private let rootPrefix: String
-    /// 小文字化したパス → 実際のパス(一意に定まるものだけ。初回の救済時に構築)
-    private let lazyCaseInsensitiveIndex: LazyCaseInsensitiveIndex
+    /// 小文字化したパス → 実際のパス(一意に定まるものだけ)。
+    /// 本を開くときは、任意の META-INF ファイル(encryption.xml など)が無いことを
+    /// 確かめるだけでこの索引が要る。遅延させても必ず作ることになり、作る時間も本を
+    /// 開く時間の 2% に満たない(8,000 エントリで 0.9 ms)ので、先に作る(Washi-6ui)。
+    private let caseInsensitiveIndex: [String: String]
 
     init(base: any ContainerReader) {
         self.base = base
+        let paths = base.allPaths
         // フォルダごと ZIP 圧縮すると全エントリが "書名/" の下に入る。
-        // container.xml がそのまま見つかる通常の本では全一覧の列挙を省く。
         var prefix = ""
         if !base.exists("META-INF/container.xml") {
             let marker = "/META-INF/container.xml"
-            let candidates = base.allPaths.filter { $0.hasSuffix(marker) }
+            let candidates = paths.filter { $0.hasSuffix(marker) }
             if candidates.count == 1, let only = candidates.first {
                 prefix = String(only.dropLast(marker.count - 1))
             }
         }
         self.rootPrefix = prefix
-        self.lazyCaseInsensitiveIndex = LazyCaseInsensitiveIndex(base: base)
+        self.caseInsensitiveIndex = Self.uniqueCaseInsensitiveIndex(of: paths)
+    }
+
+    private static func uniqueCaseInsensitiveIndex(of paths: [String]) -> [String: String] {
+        // OPF の href は大文字小文字が食い違うことがある。一意に定まる場合だけ
+        // 救済し、複数候補があるときは曖昧なので手を出さない。
+        var table: [String: String] = [:]
+        table.reserveCapacity(paths.count)
+        var ambiguous: Set<String> = []
+        for path in paths {
+            let key = path.lowercased()
+            if ambiguous.contains(key) { continue }
+            if table.updateValue(path, forKey: key) != nil {
+                table[key] = nil
+                ambiguous.insert(key)
+            }
+        }
+        return table
     }
 
     var allPaths: [String] {
@@ -295,10 +277,9 @@ struct RescuingContainerReader: ContainerReader {
         if !rootPrefix.isEmpty, base.exists(rootPrefix + path) {
             return rootPrefix + path
         }
-        let table = lazyCaseInsensitiveIndex.table
-        if let match = table[path.lowercased()] { return match }
+        if let match = caseInsensitiveIndex[path.lowercased()] { return match }
         if !rootPrefix.isEmpty,
-           let match = table[(rootPrefix + path).lowercased()] {
+           let match = caseInsensitiveIndex[(rootPrefix + path).lowercased()] {
             return match
         }
         return nil
@@ -307,7 +288,6 @@ struct RescuingContainerReader: ContainerReader {
     func exists(_ path: String) -> Bool { resolve(path) != nil }
 
     /// 大きさを調べるパスと読むパスが食い違わないよう、`read` と同じ解決を使う
-    /// (完全一致で抜けるので、通常の本では小文字索引を起こさない)
     func declaredSize(_ path: String) -> UInt64? {
         resolve(path).flatMap { base.declaredSize($0) }
     }
