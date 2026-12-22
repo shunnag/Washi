@@ -179,25 +179,16 @@ extension XMLElement {
         return result
     }
 
-    private static let displayNoneRegex = try! NSRegularExpression(
-        pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
-        options: [.caseInsensitive])
-
     // cooViewer-oxr.6/7: 画像ページ判定専用。非本文の要素と非表示の代替文を
     // 除く。Core では外部 CSS は評価しない。
     var normalizedVisibleText: String {
         func text(in element: XMLElement, insideSVG: Bool) -> String {
             let name = element.localName?.lowercased() ?? ""
             let isSVG = insideSVG || name == "svg"
-            if name == "script" || name == "style"
-                || (isSVG && (name == "title" || name == "desc"))
-                || element.attribute(forName: "hidden") != nil {
-                return ""
-            }
-            // cooViewer-oxr.6: インラインの display:none も WebKit 側と揃える。
-            if let style = element.attr("style"),
-               Self.displayNoneRegex.firstMatch(
-                   in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil {
+            if VisibleTextRule.hidesContent(
+                ofElement: name, insideSVG: isSVG,
+                isMarkedHidden: element.attribute(forName: "hidden") != nil,
+                inlineStyle: element.attr("style")) {
                 return ""
             }
             return (element.children ?? []).map { node in
@@ -212,4 +203,32 @@ extension XMLElement {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
+}
+
+/// 画像だけの文書かを調べるときに、見える本文に数えない要素の規則。DOM の判定
+/// (`normalizedVisibleText`)と、DOM を作る前に除外する SAX の走査
+/// (`WashiXML.rejectsSingleImageDocument`)が共有する。食い違うと、走査が除外した
+/// 文書を DOM の判定だけが画像ページと答えうる(Washi-6ui)。
+/// JS の hasVisibleText(ReaderScripts)も同じ規則を持ち、WebKit ではさらに
+/// スタイルシートの display も見る。
+enum VisibleTextRule {
+    /// 要素の中身が見えないか。`name` は接頭辞なしの小文字、`insideSVG` には要素自身が
+    /// svg の場合も含める。属性は要素名で決まらないときにだけ引く。
+    static func hidesContent(
+        ofElement name: String, insideSVG: Bool,
+        isMarkedHidden: @autoclosure () -> Bool,
+        inlineStyle: @autoclosure () -> String?
+    ) -> Bool {
+        if name == "script" || name == "style" { return true }
+        if insideSVG, name == "title" || name == "desc" { return true }
+        if isMarkedHidden() { return true }
+        // cooViewer-oxr.6: インラインの display:none も WebKit 側と揃える。
+        guard let style = inlineStyle() else { return false }
+        let range = NSRange(style.startIndex..<style.endIndex, in: style)
+        return displayNoneRegex.firstMatch(in: style, range: range) != nil
+    }
+
+    private static let displayNoneRegex = try! NSRegularExpression(
+        pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
+        options: [.caseInsensitive])
 }

@@ -8,6 +8,33 @@ final class XMLElementTextTests: XCTestCase {
         try XCTUnwrap(try WashiXML.document(from: Data(xml.utf8)).rootElement())
     }
 
+    /// Washi-6ui: 見えない本文の規則。DOM を作る前の走査と DOM の判定は、同じ要素を
+    /// 見えないものとして扱う。
+    func testHiddenContentRuleIsSharedByTheScanAndTheDOM() throws {
+        let svg = "xmlns=\"http://www.w3.org/2000/svg\""
+        for (body, isVisible) in [
+            ("<p>本文</p>", true),
+            ("<script>s</script><STYLE>t</STYLE>", false),
+            ("<title>題</title>", true),
+            ("<desc>説明</desc>", true),
+            ("<svg \(svg)><title>題</title><g><DESC>説明</DESC></g></svg>", false),
+            ("<svg \(svg)><text>図</text></svg>", true),
+            ("<p hidden=\"\">本文</p>", false),
+            ("<div hidden=\"hidden\"><p><span>本文</span></p></div>", false),
+            ("<p style=\"display:none\">本文</p>", false),
+            ("<p style=\"color:red; DISPLAY : NONE !important ;margin:0\">本文</p>", false),
+            ("<div style=\"display:none\"><p style=\"display:block\">本文</p></div>", false),
+            ("<p style=\"display:none-such\">本文</p>", true),
+            ("<p style=\"--display:none\">本文</p>", true),
+            ("<p style=\"\">本文</p>", true),
+        ] {
+            let xml = "<html><body>\(body)</body></html>"
+            let content = try XCTUnwrap(try root(xml).firstDescendant(localName: "body"))
+            XCTAssertEqual(!content.normalizedVisibleText.isEmpty, isVisible, body)
+            XCTAssertEqual(try WashiXML.rejectsSingleImageDocument(Data(xml.utf8)), isVisible, body)
+        }
+    }
+
     /// Washi-6ui: 目次の文字列は本文抽出と同じ規則で読まない要素を除く。
     /// svg・math だけの要素名は、名前空間または祖先の要素名でその中と分かるときだけ除く。
     func testReadableTextSkipsTheSameElementsAsTheBodyText() throws {

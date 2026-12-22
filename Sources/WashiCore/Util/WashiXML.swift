@@ -41,9 +41,6 @@ enum WashiXML {
     }
 
     private final class SingleImageRejectionScanner: NSObject, XMLParserDelegate {
-        private static let displayNoneRegex = try! NSRegularExpression(
-            pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
-            options: [.caseInsensitive])
         private var stack: [(hidden: Bool, svg: Bool)] = []
         private var bodyDepth: Int?
         private var finishedBody = false
@@ -62,17 +59,10 @@ enum WashiXML {
             if name == "body", bodyDepth == nil, !finishedBody { bodyDepth = stack.count }
             let lowered = name.lowercased()
             let svg = stack.last?.svg == true || lowered == "svg"
-            let hidden: Bool
-            if stack.last?.hidden == true || attributeDict["hidden"] != nil
-                || lowered == "script" || lowered == "style"
-                || (svg && (lowered == "title" || lowered == "desc")) {
-                hidden = true
-            } else if let style = attributeDict["style"] {
-                hidden = Self.displayNoneRegex.firstMatch(
-                    in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil
-            } else {
-                hidden = false
-            }
+            let hidden = stack.last?.hidden == true || VisibleTextRule.hidesContent(
+                ofElement: lowered, insideSVG: svg,
+                isMarkedHidden: attributeDict["hidden"] != nil,
+                inlineStyle: attributeDict["style"])
             stack.append((hidden, svg))
             // 深い木は従来の構造検証に任せ、走査の状態を無制限に増やさない。
             if stack.count > maxElementDepth { parser.abortParsing(); return }
