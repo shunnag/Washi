@@ -18,6 +18,10 @@ extension EPUBReaderView {
         let payload = highlightsOnCurrentItem(highlights)
             .map { ["offset": $0.utf16Offset, "length": $0.utf16Length,
                     "style": $0.style.rawValue] as [String: Any] }
+        // 描いたことの無い文書には空の一覧を送らない。JS は受け取るたびに style 要素を
+        // 用意するので、ハイライトを使わないホストの文書にまで足すことになる(Washi-6ui)
+        guard !payload.isEmpty || spineLoad.documentHasHighlights else { return }
+        spineLoad.documentHasHighlights = true
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
         evaluate("__washi.setHighlights(\(json));")

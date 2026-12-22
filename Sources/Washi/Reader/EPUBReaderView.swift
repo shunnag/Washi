@@ -257,6 +257,9 @@ public final class EPUBReaderView: NSView {
         /// didMoveTo と pendingRestoreLocator の解除だけ見送る(章頭などの一時的な位置を
         /// ホストに保存させない)。着地後は JS に位置を再報告させる(reportPosition)
         var isAwaitingTextAnchorLanding = false
+        /// setup を終えた文書へハイライトを送ったことがあるか。あれば、空になったことも
+        /// 送って解除する
+        var documentHasHighlights = false
         /// 読み込み前に決め、didCommit で当てる WebView の矩形と倍率
         var pendingWebViewLayout: (frame: NSRect, zoom: CGFloat, generation: Int)?
         /// spine の読み込みを始めてからコミットまでの間か(置き換えた前の読み込みの

@@ -389,9 +389,6 @@ extension EPUBReaderView {
         if let dict = result as? [String: Any] {
             applySetupResult(dict)
         }
-        // cooViewer-oxr.46 C40: ページ割りが決まった後に描き直す
-        // (Range は文書に紐づくので、再ページ割りでも作り直す必要がある)
-        applyHighlights()
         if !preserveProgression {
             spineNavigationGate.dropExpectations(through: generation)
             // フレーム待ち中に次の移動が始まっても、この文書を復旧先にする。
@@ -401,10 +398,17 @@ extension EPUBReaderView {
             // cooViewer-oxr.23: 新文書の target が発行する pageChanged は
             // 受けつつ、それ以前の旧文書通知だけを loading gate で捨てる。
             spineLoad.isLoadingSpineItem = false
+            // 新しい文書にはまだ何も描いていない。読み込みの開始時に戻すと、打ち切られて
+            // 残った前の文書の解除を省いてしまうので、setup を終えた今戻す。
+            spineLoad.documentHasHighlights = false
             applyPendingTargetAfterSetup()
         }
         spineLoad.isLoadingSpineItem = false
         spineLoad.pendingTarget = .start
+        // cooViewer-oxr.46 C40: ページ割りが決まった後に描き直す
+        // (Range は文書に紐づくので、再ページ割りでも作り直す必要がある)。
+        // applyHighlights は読み込み中には何も送らないので、上で解いた後に呼ぶ(Washi-6ui)
+        applyHighlights()
         if let highlight = pendingMediaOverlayHighlight {
             pendingMediaOverlayHighlight = nil
             // 新しい章の最初の区間を、表示を戻す前に強調する。
