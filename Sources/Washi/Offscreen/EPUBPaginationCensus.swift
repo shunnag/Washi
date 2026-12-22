@@ -190,10 +190,8 @@ final class EPUBPaginationCensus {
         lastWorkerCount = 1
         let serialHost = hosts[0]
         let itemCount = publication.readingOrder.count
-        let allowsScriptedContent = EPUBScreenMetrics.allowsScriptedContent(in: optionsJSON)
-        // 同一計測では大半の項目が同じ (spread, flow, fillsViewport) を共有するため、
-        // 項目ごとの setupPlan + skipPrintPageMarkers の JSON 再直列化を共有キャッシュする。
-        let planCache = SetupPlanCache()
+        // 1 回の計測の全ワーカーで、項目ごとの setup の導出を共有する。
+        let planner = EPUBItemSetupPlanner(optionsJSON: optionsJSON, omitsPrintPageMarkers: true)
         var counts = prefix
         var expansion = CensusPoolExpansion(threshold: poolExpansionThreshold)
         var count = 1
@@ -205,9 +203,8 @@ final class EPUBPaginationCensus {
             let loadedBefore = loadedItemCount
             let start = ContinuousClock.now
             let pages = await measureItem(
-                index, publication: publication, optionsJSON: optionsJSON, contentSize: contentSize,
-                allowsScriptedContent: allowsScriptedContent, host: serialHost,
-                planCache: planCache, isAborted: { isAborted() })
+                index, publication: publication, contentSize: contentSize,
+                host: serialHost, planner: planner, isAborted: { isAborted() })
             guard !isAborted(), let pages else {
                 serialHost.release()
                 return .init(counts: counts, isComplete: false)
@@ -249,41 +246,15 @@ final class EPUBPaginationCensus {
                 }
             },
             measure: { worker, index in
-                await self.measureItem(index, publication: publication, optionsJSON: optionsJSON,
-                                       contentSize: contentSize, allowsScriptedContent: allowsScriptedContent,
-                                       host: runHosts[worker], planCache: planCache,
+                await self.measureItem(index, publication: publication, contentSize: contentSize,
+                                       host: runHosts[worker], planner: planner,
                                        isAborted: { isAborted() })
             })
     }
 
-    @MainActor
-    private final class SetupPlanCache {
-        struct Key: Hashable {
-            let spread: RenditionSpread
-            let flow: RenditionFlow
-            let fullViewport: Bool
-        }
-        private var entries: [Key: (setupJSON: String, contentSize: NSSize)] = [:]
-
-        func resolve(optionsJSON: String, spread: RenditionSpread, flow: RenditionFlow,
-                     fullViewport: Bool, fallbackSize: NSSize) -> (setupJSON: String, contentSize: NSSize) {
-            let key = Key(spread: spread, flow: flow, fullViewport: fullViewport)
-            if let cached = entries[key] { return cached }
-            let plan = EPUBScreenMetrics.setupPlan(
-                optionsJSON: optionsJSON, applying: spread, flow: flow, fullViewport: fullViewport)
-            let itemSize = plan.contentSize.width >= 1 && plan.contentSize.height >= 1
-                ? plan.contentSize : fallbackSize
-            let setupJSON = EPUBPaginationCensus.setupJSON(omittingPrintPageMarkers: plan.optionsJSON)
-            let value = (setupJSON: setupJSON, contentSize: itemSize)
-            entries[key] = value
-            return value
-        }
-    }
-
-    private func measureItem(_ index: Int, publication: EPUBPublication, optionsJSON: String,
-                             contentSize: NSSize, allowsScriptedContent: Bool,
-                             host: EPUBOffscreenWebViewHost,
-                             planCache: SetupPlanCache,
+    private func measureItem(_ index: Int, publication: EPUBPublication,
+                             contentSize: NSSize, host: EPUBOffscreenWebViewHost,
+                             planner: EPUBItemSetupPlanner,
                              isAborted: () -> Bool) async -> Int? {
         guard !isAborted() else { return nil }
         let entry = publication.readingOrder[index]
@@ -292,29 +263,9 @@ final class EPUBPaginationCensus {
            !EPUBScreenMetrics.isScrolled(flow) {
             return 1  // FXL は本番と同じ 1 ページで、WebKit を使わない。
         }
-        let fillsViewport = await Task.detached(priority: .userInitiated) {
-            EPUBScreenMetrics.fillsViewport(publication, spineIndex: index)
-        }.value
+        let plan = await planner.plan(forSpineIndex: index, of: publication,
+                                      fallbackSize: contentSize)
         guard !isAborted() else { return nil }
-        let spread = publication.package.effectiveSpread(for: entry.itemRef)
-        let cachedPlan: (setupJSON: String, contentSize: NSSize)?
-        let itemSize: NSSize
-        let rawPlanJSON: String
-        if flow == .scrolledContinuous {
-            let plan = EPUBScreenMetrics.setupPlan(
-                optionsJSON: optionsJSON, applying: spread, flow: flow, fullViewport: fillsViewport)
-            itemSize = plan.contentSize.width >= 1 && plan.contentSize.height >= 1
-                ? plan.contentSize : contentSize
-            rawPlanJSON = plan.optionsJSON
-            cachedPlan = nil
-        } else {
-            let resolved = planCache.resolve(
-                optionsJSON: optionsJSON, spread: spread, flow: flow,
-                fullViewport: fillsViewport, fallbackSize: contentSize)
-            itemSize = resolved.contentSize
-            rawPlanJSON = ""
-            cachedPlan = resolved
-        }
         guard publication.resourceExists(at: entry.resolvedContainerPath) else { return 1 }
         do {
             try await energyPacer.pauseBeforeJobIfNeeded()
@@ -322,15 +273,15 @@ final class EPUBPaginationCensus {
             return nil
         }
         guard !isAborted() else { return nil }
-        prepareIfNeeded(host: host, publication: publication, contentSize: itemSize,
-                        allowsScriptedContent: allowsScriptedContent)
+        prepareIfNeeded(host: host, publication: publication, contentSize: plan.contentSize,
+                        allowsScriptedContent: planner.allowsScriptedContent)
         guard let webView = host.webView, let schemeHandler = host.schemeHandler,
               let url = flow == .scrolledContinuous
                 ? schemeHandler.scrollDocumentURL : schemeHandler.url(forReadingOrderItem: entry)
         else { return 1 }
-        let setupJSON = cachedPlan?.setupJSON ?? Self.setupJSON(omittingPrintPageMarkers: EPUBScrollDocument.options(
-            rawPlanJSON, publication: publication, index: index,
-            handler: schemeHandler, onlyItem: true))
+        let setupJSON = EPUBScrollDocument.options(
+            plan.optionsJSON, publication: publication, index: index,
+            handler: schemeHandler, onlyItem: true)
         loadedItemCount += 1
         let result: Result<EPUBOffscreenWebViewHost.SetupResult, any Error>?
         do {

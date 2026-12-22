@@ -85,13 +85,11 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
                  fontScale: Double, defaultFontCSS: String) {
         // 見開き判定は基準余白(insets)の内容幅で行う。モード別余白
         // (spreadInsets)を入れても見開き/単ページの切替閾値が揺れないように
-        let base = settings.insets
         let usesSpread = Self.plannedSpread(
             viewportSize: viewportSize, settings: settings,
             renditionSpread: renditionSpread, flow: renditionFlow)
-        // 実際の内容寸法は、そのモードの余白で算出(見開きは spreadInsets が
-        // あればそちら、無ければ insets)
-        let active = usesSpread ? (settings.spreadInsets ?? base) : base
+        // 実際の内容寸法は、そのモードの余白で算出
+        let active = Self.activeInsets(of: settings, isSpread: usesSpread)
         let size = CGSize(
             width: max(1, viewportSize.width - active.left - active.right),
             height: max(1, viewportSize.height - active.top - active.bottom))
@@ -121,6 +119,12 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
                               renditionSpread: RenditionSpread, flow: RenditionFlow) -> Bool {
         !isScrolled(flow) && plansSpread(
             viewportSize: viewportSize, settings: settings, renditionSpread: renditionSpread)
+    }
+
+    /// そのモードの余白。見開きは spreadInsets があればそちら、無ければ insets
+    private static func activeInsets(of settings: EPUBReaderSettings,
+                                     isSpread: Bool) -> EPUBReaderInsets {
+        isSpread ? (settings.spreadInsets ?? settings.insets) : settings.insets
     }
 
     /// 基準余白後の内容幅と viewport の向きから見開きを計画する
@@ -341,18 +345,23 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
             return (data.flatMap { String(data: $0, encoding: .utf8) } ?? optionsJSON, fallbackSize)
         }
 
-        let baseContentWidth = max(1, viewportWidth - singleLeft - singleRight)
-        let usesSpread = !isScrolled(flow) && usesSpread(
-            contentWidth: baseContentWidth,
-            columnMode: columnMode,
-            renditionSpread: renditionSpread,
-            isLandscapeViewport: viewportWidth > viewportHeight)
-        let horizontalInsets = usesSpread
-            ? spreadLeft + spreadRight : singleLeft + singleRight
-        let verticalInsets = usesSpread
-            ? spreadTop + spreadBottom : singleTop + singleBottom
-        let size = CGSize(width: max(1, viewportWidth - (fullViewport ? 0 : horizontalInsets)),
-                          height: max(1, viewportHeight - (fullViewport ? 0 : verticalInsets)))
+        // 見開きにするかと、どの余白を使うかは、鍵を作る init と同じ規則で決める
+        var settings = EPUBReaderSettings()
+        settings.columnMode = columnMode
+        settings.insets = EPUBReaderInsets(
+            top: singleTop, left: singleLeft, bottom: singleBottom, right: singleRight)
+        settings.spreadInsets = EPUBReaderInsets(
+            top: spreadTop, left: spreadLeft, bottom: spreadBottom, right: spreadRight)
+        let usesSpread = plannedSpread(
+            viewportSize: CGSize(width: viewportWidth, height: viewportHeight),
+            settings: settings, renditionSpread: renditionSpread, flow: flow)
+        let active = activeInsets(of: settings, isSpread: usesSpread)
+        // 余白は先に足してから引く。init は 1 つずつ引くので、小数の余白では最後の桁が
+        // 違い、切り捨てた寸法が 1 px ずれることがある。JS へ渡す文字列を変えないため、
+        // ここではそろえない(Washi-6ui)
+        let size = CGSize(
+            width: max(1, viewportWidth - (fullViewport ? 0 : active.left + active.right)),
+            height: max(1, viewportHeight - (fullViewport ? 0 : active.top + active.bottom)))
         options[.width] = Double(size.width.rounded(.down))
         options[.height] = Double(size.height.rounded(.down))
         options[.spread] = usesSpread
