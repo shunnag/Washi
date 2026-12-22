@@ -417,6 +417,36 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         }
     }
 
+    /// Washi-6ui: 通常の応答・Range の初回・Range の命中で、同じ Content-Type を返す。
+    /// 判定する場所(背景の展開・命中時の応答)が違っても、配信する本文から決まる値は同じ。
+    func testEveryResponsePathSendsTheContentTypeOfTheServedBytes() async throws {
+        let html = #"<html><head><meta charset="Shift_JIS"/></head><body>和紙</body></html>"#
+        let shiftJIS = try XCTUnwrap(html.data(using: .shiftJIS))
+        for (mediaType, data, expected) in [
+            ("text/html", Data(html.utf8), "text/html; charset=utf-8"),
+            ("application/xhtml+xml", Data(html.utf8), "application/xhtml+xml; charset=utf-8"),
+            ("text/html", shiftJIS, "text/html; charset=Shift_JIS"),
+            ("TEXT/CSS", Data(".tcy { -epub-text-combine-horizontal: all; }".utf8), "text/css"),
+            ("audio/mpeg", Data([1, 2, 3, 4]), "audio/mpeg"),
+        ] {
+            let handler = EPUBSchemeHandler(publication: try Self.makeImageSpinePublication(
+                path: "served.bin", mediaType: mediaType, data: data))
+            let url = try XCTUnwrap(handler.url(forContainerPath: "OEBPS/served.bin"))
+            for (range, isHit) in [(nil, false), ("bytes=0-1", false), ("bytes=0-1", true)] {
+                XCTAssertEqual(handler.cachedRangeResource != nil, isHit)
+                var request = URLRequest(url: url)
+                request.setValue(range, forHTTPHeaderField: "Range")
+                let finished = expectation(description: "応答が完了する")
+                let task = RecordingSchemeTask(request: request) { finished.fulfill() }
+                handler.webView(WKWebView(frame: .zero), start: task)
+                await fulfillment(of: [finished], timeout: 10)
+                XCTAssertNil(task.failure)
+                XCTAssertEqual((task.response as? HTTPURLResponse)?.value(
+                    forHTTPHeaderField: "Content-Type"), expected, "\(mediaType) \(range ?? "全体")")
+            }
+        }
+    }
+
     /// Washi-hyt: 不正な manifest 宣言でも型を明示し、WebKit の sniff に委ねない。
     func testInvalidManifestMediaTypeServesOctetStream() async throws {
         let data = Data("<html><body>untrusted</body></html>".utf8)

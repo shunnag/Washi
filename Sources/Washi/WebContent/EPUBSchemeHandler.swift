@@ -55,7 +55,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var scrollDocumentURL: URL? { url(forContainerPath: scrollDocumentPath) }
 
     private var liveTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
-    private typealias ResourcePayload = (data: Data, mediaType: String)
+    /// contentType は応答ヘッダへそのまま載せる値
+    private typealias ResourcePayload = (data: Data, mediaType: String, contentType: String)
     // Washi-1mg: detached は外側の取消しを継がないため、stop で両方を止める。
     private var extractionTasks: [ObjectIdentifier: Task<ResourcePayload?, Never>] = [:]
     private enum ExtractionKind {
@@ -184,9 +185,10 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if let self, path == self.scrollDocumentPath {
                 guard self.liveTasks[id] != nil else { return }
                 self.liveTasks[id] = nil
-                self.reply(to: urlSchemeTask, url: url,
-                           data: EPUBScrollDocument.containerData,
-                           mediaType: EPUBMediaType.xhtml, rangeHeader: nil)
+                let data = EPUBScrollDocument.containerData
+                self.reply(to: urlSchemeTask, url: url, data: data,
+                           contentType: Self.contentType(for: EPUBMediaType.xhtml, data: data),
+                           rangeHeader: nil)
                 return
             }
             if Self.isImageWrapperURL(url),
@@ -198,7 +200,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard let self, self.liveTasks[id] != nil else { return }
                 self.liveTasks[id] = nil
                 self.reply(to: urlSchemeTask, url: url, data: wrapper,
-                           mediaType: EPUBMediaType.xhtml, rangeHeader: nil)
+                           contentType: Self.contentType(for: EPUBMediaType.xhtml, data: wrapper),
+                           rangeHeader: nil)
                 return
             }
             // 直近 Range リソースの命中(メディアのシーク連打)は再展開せず即応答
@@ -206,7 +209,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard self.liveTasks[id] != nil else { return }  // stop 済み
                 self.liveTasks[id] = nil
                 self.reply(to: urlSchemeTask, url: url, data: cached.data,
-                           mediaType: cached.mediaType, rangeHeader: rangeHeader)
+                           contentType: Self.contentType(for: cached.mediaType, data: cached.data),
+                           rangeHeader: rangeHeader)
                 return
             }
             let kind = ExtractionKind.forPath(path)
@@ -222,14 +226,19 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             let extraction = Task.detached(priority: .userInitiated) {
                 () -> ResourcePayload? in
                 guard !Task.isCancelled,
-                      var payload = try? publication.resource(at: path),
+                      let resource = try? publication.resource(at: path),
                       !Task.isCancelled else { return nil }
+                let mediaType = resource.mediaType
+                var data = resource.data
                 // ヘッダ検証で octet-stream になる制御文字付き宣言も、従来どおり補わない。
-                if EPUBMediaType.normalized(payload.mediaType) == EPUBMediaType.css,
-                   !Self.hasHeaderUnsafeBytes(payload.mediaType) {
-                    payload.data = EPUBPrefixedCSS.polyfilledStylesheet(payload.data)
+                if EPUBMediaType.normalized(mediaType) == EPUBMediaType.css,
+                   !Self.hasHeaderUnsafeBytes(mediaType) {
+                    data = EPUBPrefixedCSS.polyfilledStylesheet(data)
                 }
-                return Task.isCancelled ? nil : payload
+                guard !Task.isCancelled else { return nil }
+                // 文字コードの判定は本文全体を読むことがあるので、応答する
+                // メインスレッドではなくここで済ませる(Washi-6ui)
+                return (data, mediaType, Self.contentType(for: mediaType, data: data))
             }
             self.extractionTasks[id] = extraction
             var payload: ResourcePayload?
@@ -266,7 +275,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                                         mediaType: payload.mediaType)
             }
             self.reply(to: urlSchemeTask, url: url,
-                       data: payload.data, mediaType: payload.mediaType,
+                       data: payload.data, contentType: payload.contentType,
                        rangeHeader: rangeHeader)
         }
     }
@@ -324,7 +333,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         value.utf8.contains { $0 < 0x20 || $0 == 0x7f }
     }
 
-    static func contentType(for mediaType: String, data: Data) -> String {
+    /// 応答の Content-Type。背景の展開処理からも呼ぶ(Washi-6ui)。
+    nonisolated static func contentType(for mediaType: String, data: Data) -> String {
         // Washi-hyt: 制御文字でヘッダが捨てられ、WebKit の型推測へ戻るのを防ぐ。
         guard !hasHeaderUnsafeBytes(mediaType) else {
             return "application/octet-stream"
@@ -358,7 +368,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         else { return contentType }
         // cooViewer-oxr.12: UTF-8 として正しい本文では古い meta 宣言を採用せず、
         // WebKit が誤った Shift_JIS 等で再解釈しないよう明示的に UTF-8 を返す。
-        // メインスレッドで本文全体の String を確保せず、生バイトの UTF-8 妥当性だけを検査する。
+        // 本文全体の String を確保せず、生バイトの UTF-8 妥当性だけを検査する。
         if isValidUTF8(data) {
             return "\(type); charset=utf-8"
         }
@@ -366,7 +376,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     /// RFC 3629 に従うゼロ確保の UTF-8 バイト列妥当性検査。
-    private static func isValidUTF8(_ data: Data) -> Bool {
+    nonisolated private static func isValidUTF8(_ data: Data) -> Bool {
         data.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
             var i = 0
@@ -469,7 +479,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private func reply(to task: any WKURLSchemeTask, url: URL,
-                       data: Data, mediaType: String, rangeHeader: String?) {
+                       data: Data, contentType: String, rangeHeader: String?) {
         // cooViewer-oxr.46 C30: Cache-Control を付けない。非 HTTP スキームの
         // サブリソースへ WebKit が与える無期限鮮度を no-store が打ち消しており、
         // 章送り・census 全項目・サムネイルのたびに同じ CSS/フォントを再 inflate
@@ -478,7 +488,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         var headers: [String: String] = [
             "Content-Security-Policy": allowsScripts
                 ? Self.cspAllowingScripts : Self.cspDisallowingScripts,
-            "Content-Type": Self.contentType(for: mediaType, data: data),
+            "Content-Type": contentType,
             "Accept-Ranges": "bytes",
         ]
         var statusCode = 200
