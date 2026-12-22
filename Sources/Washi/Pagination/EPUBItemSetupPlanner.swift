@@ -38,15 +38,21 @@ final class EPUBItemSetupPlanner {
     }
 
     /// spine 項目の計画。`index` は readingOrder の範囲内であること。
-    /// await を挟むので、呼び出し側は戻ってから取消しと無効化を確かめること。
+    /// 章を調べる必要があれば待つので、呼び出し側は戻ってから取消しと無効化を確かめること。
     func plan(forSpineIndex index: Int, of publication: EPUBPublication,
               fallbackSize: CGSize) async -> Plan {
         // ライブ側の contentFrame と同じ項目単位の判断にそろえる。そろえないと
         // 画面外だけ余白ぶん内側の箱になり、画像の収まりが実表示と食い違う。
-        // 画像だけの項目かの判定は章の展開と解析を伴うので、メインスレッドの外で行う
-        let fillsViewport = await Task.detached(priority: .userInitiated) {
-            EPUBScreenMetrics.fillsViewport(publication, spineIndex: index)
-        }.value
+        // 画像だけの項目かの判定は章の展開と解析を伴うので、メインスレッドの外で行う。
+        // 答えが出ていれば待たない(同じ項目の続きの画面は必ずこちらになる)
+        let fillsViewport: Bool
+        if let known = EPUBScreenMetrics.knownFillsViewport(publication, spineIndex: index) {
+            fillsViewport = known
+        } else {
+            fillsViewport = await Task.detached(priority: .userInitiated) {
+                EPUBScreenMetrics.fillsViewport(publication, spineIndex: index)
+            }.value
+        }
         return plan(
             spread: publication.package.effectiveSpread(
                 for: publication.readingOrder[index].itemRef),

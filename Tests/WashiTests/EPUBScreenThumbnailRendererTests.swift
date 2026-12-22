@@ -122,6 +122,30 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         XCTAssertGreaterThan(counter.take(), 0, "配色が変われば導き直す")
     }
 
+    /// 固定レイアウトの項目は専用のラスタライザで描き、setup を使わない。基底 JSON から
+    /// 読むのは著者スクリプトの許可だけで、それも画面ごとには読み直さない(Washi-6ui)。
+    func testFixedLayoutScreensDoNotDeriveASetup() async throws {
+        let publication = try makeFXLPublication()
+        let renderer = EPUBScreenThumbnailRenderer(publication: publication)
+        defer { renderer.invalidate() }
+        let marker = "fixed-layout-parse-count"
+        var settings = EPUBReaderSettings()
+        settings.userCSS = "/* \(marker) */"
+        let metrics = EPUBScreenMetrics(
+            viewportSize: CGSize(width: 420, height: 600), settings: settings)
+        let options = metrics.themedOptionsJSON(isDark: false)
+        let counter = try JSONParseCounter(marker: marker)
+        defer { counter.stop() }
+        for index in 0..<2 {
+            guard await renderer.thumbnail(
+                spineIndex: index, pageInItem: 0, optionsJSON: options,
+                contentSize: metrics.contentSize, snapshotWidth: 60) != nil else {
+                return try failOrSkipIfWebKitUnavailable()
+            }
+            XCTAssertEqual(counter.take(), index == 0 ? 1 : 0, "spine \(index)")
+        }
+    }
+
     /// cooViewer-oxr.68: レンダー完了後の idle 期限で不可視 WebKit を解放し、
     /// 次の要求では同じ renderer が遅延再構築して再び画像を返す。
     func testIdleReleaseTearsDownWebViewAndNextThumbnailRebuilds() async throws {

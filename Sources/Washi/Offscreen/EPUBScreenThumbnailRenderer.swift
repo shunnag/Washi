@@ -175,15 +175,11 @@ final class EPUBScreenThumbnailRenderer {
         let entry = publication.readingOrder[spineIndex]
         let flow = publication.renderingFlow(at: spineIndex)
         let planner = planner(for: optionsJSON)
-        let plan = await planner.plan(forSpineIndex: spineIndex, of: publication,
-                                      fallbackSize: contentSize)
-        guard !isInvalidated, !Task.isCancelled else { return nil }
-        let optionsJSON = plan.optionsJSON
-        let contentSize = plan.contentSize
         let allowsScriptedContent = planner.allowsScriptedContent
         if publication.package.effectiveLayout(for: entry.itemRef) == .prePaginated,
            !EPUBScreenMetrics.isScrolled(flow) {
-            // FXL は viewport・spread 指定を解釈する専用ラスタライザで
+            // FXL は viewport・spread 指定を解釈する専用ラスタライザで描く。
+            // 項目の setup は使わないので導かない
             if fxlRasterizer == nil
                 || fxlAllowsScriptedContent != allowsScriptedContent {
                 fxlRasterizer?.invalidate()
@@ -196,6 +192,11 @@ final class EPUBScreenThumbnailRenderer {
             return try? await fxlRasterizer.renderPage(
                 atSpineIndex: spineIndex, thumbnailSize: size)
         }
+        let plan = await planner.plan(forSpineIndex: spineIndex, of: publication,
+                                      fallbackSize: contentSize)
+        guard !isInvalidated, !Task.isCancelled else { return nil }
+        let optionsJSON = plan.optionsJSON
+        let contentSize = plan.contentSize
         prepareIfNeeded(contentSize: contentSize,
                         allowsScriptedContent: allowsScriptedContent)
         guard let webView = host.webView, let schemeHandler = host.schemeHandler

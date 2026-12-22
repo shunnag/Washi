@@ -104,6 +104,42 @@ final class EPUBItemSetupPlannerTests: XCTestCase {
         }
     }
 
+    /// 項目の宣言と、判定済みの画像項目だけで決まるときは、メイン actor を離れずに計画する。
+    /// サムネイルは同じ項目の画面を続けて描くので、2 枚目からはこの経路になる。
+    func testKnownItemsArePlannedWithoutLeavingTheMainActor() async throws {
+        var entries = EPUBFixtures.imagePageEntries(bodyHTML: "<img src=\"../images/page.png\"/>")
+        entries = try EPUBFixtures.replacing(
+            entries, in: "OEBPS/package.opf", of: "<itemref idref=\"c\"/>",
+            with: ["", "rendition:flow-scrolled-doc", "rendition:flow-scrolled-continuous",
+                   "rendition:layout-pre-paginated",
+                   "rendition:layout-pre-paginated rendition:flow-scrolled-continuous"]
+                .map { "<itemref idref=\"c\" properties=\"\($0)\"/>" }.joined())
+        let book = try EPUBFixtures.publication(entries)
+        let metrics = EPUBScreenMetrics(
+            viewportSize: CGSize(width: 900, height: 700), settings: EPUBReaderSettings())
+        let planner = EPUBItemSetupPlanner(optionsJSON: metrics.cacheKey)
+
+        /// 計画を待つあいだに、メイン actor の別の仕事が割り込んだか
+        func yieldsWhilePlanning(_ index: Int) async -> Bool {
+            var planned = false
+            let other = Task { @MainActor in !planned }
+            let plan = await planner.plan(
+                forSpineIndex: index, of: book, fallbackSize: metrics.contentSize)
+            planned = true
+            let full = EPUBScreenMetrics.fillsViewport(book, spineIndex: index)
+            XCTAssertEqual(full, [true, false, false, true, true][index], "spine \(index)")
+            XCTAssertEqual(plan.contentSize == CGSize(width: 900, height: 700), full)
+            return await other.value
+        }
+        XCTAssertNil(book.cachedSingleImageItem(atSpineIndex: 0))
+        _ = await yieldsWhilePlanning(0)
+        XCTAssertEqual(book.cachedSingleImageItem(atSpineIndex: 0), true)
+        for index in book.readingOrder.indices {
+            let yielded = await yieldsWhilePlanning(index)
+            XCTAssertFalse(yielded, "spine \(index)")
+        }
+    }
+
     /// 寸法を導けない基底 JSON では、要求ごとの寸法をそのまま使う(前の要求の寸法を
     /// 使い回さない)。
     func testUnderivableSizeFallsBackPerRequest() {

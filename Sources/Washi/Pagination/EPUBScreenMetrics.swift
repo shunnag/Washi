@@ -210,15 +210,23 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
     /// `EPUBReaderView.contentFrame` と同じ判断で箱を作るために使う。
     /// roll・FXL・リフローの画像 1 枚だけの項目は全面。それ以外の scrolled は
     /// ページ数が高さに依存するため余白を残す。
+    /// 画像だけの項目かが未判定なら、章の展開と解析を伴う。
     static func fillsViewport(_ publication: EPUBPublication, spineIndex: Int) -> Bool {
+        knownFillsViewport(publication, spineIndex: spineIndex)
+            ?? publication.isSingleImageItem(atSpineIndex: spineIndex)
+    }
+
+    /// 項目の宣言か判定済みの値だけで決まるときの fillsViewport の答え。
+    /// 章を調べないと決まらないときは nil。
+    static func knownFillsViewport(_ publication: EPUBPublication, spineIndex: Int) -> Bool? {
         guard publication.readingOrder.indices.contains(spineIndex) else { return false }
         let flow = publication.renderingFlow(at: spineIndex)
         let layout = publication.package.effectiveLayout(
             for: publication.readingOrder[spineIndex].itemRef)
         if flow == .scrolledContinuous { return layout != .reflowable }
         if isScrolled(flow) { return false }
-        return layout == .prePaginated
-            || publication.isSingleImageItem(atSpineIndex: spineIndex)
+        if layout == .prePaginated { return true }
+        return publication.cachedSingleImageItem(atSpineIndex: spineIndex)
     }
 
     /// 見開き時の中央ノド幅(Apple Books の版面比を目安に内容幅の約 7%)
