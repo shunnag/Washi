@@ -228,13 +228,22 @@ extension EPUBReaderView {
     func fixedItemLayout() -> (frame: NSRect, zoom: CGFloat)? {
         guard webView != nil, let publication else { return nil }
         let available = contentFrame
-        let viewport = fxlViewportCache.viewport(
+        var viewport = fxlViewportCache.viewport(
             forSpineIndex: currentSpineIndex, available: available.size,
             publication: publication)
         guard viewport.width > 0, viewport.height > 0,
               available.width > 0, available.height > 0 else { return nil }
-        let scale = min(available.width / viewport.width,
-                        available.height / viewport.height)
+        func fittingScale(_ viewport: CGSize) -> CGFloat {
+            min(available.width / viewport.width, available.height / viewport.height)
+        }
+        var scale = fittingScale(viewport)
+        // 倍率を正の有限の数で表せない極端な寸法は、宣言が無いのと同じに扱う。非有限の矩形を
+        // 当てると AppKit がプロセスを止める。1 未満の辺は直さない(viewBox が比だけを表す
+        // SVG もあり、リーダーは比しか使わない)(Washi-6ui)。
+        if !(scale > 0 && scale.isFinite) {
+            viewport = FixedLayoutViewport.fallback
+            scale = fittingScale(viewport)
+        }
         let size = NSSize(width: viewport.width * scale,
                           height: viewport.height * scale)
         let fitted = NSRect(

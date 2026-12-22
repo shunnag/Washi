@@ -17,6 +17,12 @@ public struct FixedLayoutPageInfo: Sendable {
     /// viewport の meta タグ(または SVG の viewBox)から得たページ寸法(CSS px)。
     ///
     /// Page dimensions (CSS px) from the viewport meta tag (or SVG viewBox).
+    ///
+    /// 値があれば両辺とも正の有限の数。宣言が無い、使えない、または
+    /// `viewportIsDeviceSized` が `true` なら `nil`。
+    ///
+    /// Both sides are positive and finite when present. `nil` when the size is
+    /// not declared, is unusable, or when `viewportIsDeviceSized` is `true`.
     public let viewportSize: CGSize?
     /// ビューポートが `device-width` または `device-height` を使い、現在の
     /// 描画先に合わせて寸法を決める必要があるか。
@@ -329,9 +335,16 @@ extension EPUBPublication {
         if isDeviceSized {
             return ParsedViewport(size: nil, isDeviceSized: true)
         }
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return ParsedViewport(size: CGSize(width: width, height: height),
-                              isDeviceSized: false)
+        guard let width, let height,
+              let size = usableSize(width: width, height: height) else { return nil }
+        return ParsedViewport(size: size, isDeviceSized: false)
+    }
+
+    /// 両辺が正の有限の数のときだけ寸法として認める。`Double` は "inf" や "nan" も、桁あふれの
+    /// 無限大も読むので、そのまま返すと矩形の計算や整数への変換でプロセスが止まる(Washi-6ui)。
+    private static func usableSize(width: Double, height: Double) -> CGSize? {
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
     }
 
     /// "500px" → 500 の数値サルベージ(EPUB RS 3.3 §8.1.2 の寛容処理)
@@ -353,13 +366,14 @@ extension EPUBPublication {
             let numbers = viewBox
                 .split(whereSeparator: { $0 == " " || $0 == "," })
                 .compactMap { Double($0) }
-            if numbers.count == 4, numbers[2] > 0, numbers[3] > 0 {
-                return CGSize(width: numbers[2], height: numbers[3])
+            if numbers.count == 4,
+               let size = usableSize(width: numbers[2], height: numbers[3]) {
+                return size
             }
         }
         if let width = root.attr("width").flatMap(parseCSSLength),
            let height = root.attr("height").flatMap(parseCSSLength) {
-            return CGSize(width: width, height: height)
+            return usableSize(width: width, height: height)
         }
         return nil
     }
@@ -377,10 +391,7 @@ extension EPUBPublication {
               let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
               let height = properties[kCGImagePropertyPixelHeight] as? NSNumber
         else { return nil }
-        let size = CGSize(width: width.doubleValue, height: height.doubleValue)
-        guard size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0 else { return nil }
-        return size
+        return usableSize(width: width.doubleValue, height: height.doubleValue)
     }
 
     /// cooViewer-oxr.91: 非描画メタデータを除き、唯一の描画内容が image の

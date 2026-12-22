@@ -183,6 +183,36 @@ final class FixedLayoutInfoTests: XCTestCase {
         }
     }
 
+    /// 寸法は、両辺が正の有限のときだけ返す。使えない宣言は無いものとして次の候補へ進む。
+    /// ホストは値をそのまま整数にすることがあり、非有限の値では止まってしまう(Washi-6ui)。
+    func testViewportSizeIsPositiveAndFiniteOrMissing() throws {
+        let digits = String(repeating: "9", count: 400)
+        for (attributes, expected) in [
+            (#"viewBox="0 0 800 600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 0.707 1""#, CGSize(width: 0.707, height: 1)),
+            (#"width="800px" height="600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 1e30 2e30""#, CGSize(width: 1e30, height: 2e30)),
+            (#"viewBox="0 0 inf inf" width="800" height="600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 inf 600""#, nil), (#"viewBox="0 0 600 nan""#, nil),
+            ("viewBox=\"0 0 \(digits) \(digits)\"", nil),
+            (#"width="inf" height="600""#, nil), (#"width="600" height="nan""#, nil),
+            (#"width="0" height="600""#, nil), (#"width="600" height="-5""#, nil),
+        ] as [(String, CGSize?)] {
+            let info = try makeSVGSpinePublication(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" \(attributes)><rect/></svg>")
+                .fixedLayoutInfo(forSpineIndex: 0)
+            XCTAssertEqual(info.viewportSize, expected, String(attributes.prefix(60)))
+        }
+        for (content, expected) in [
+            ("width=1200, height=1920", CGSize(width: 1200, height: 1920)),
+            ("width=\(digits), height=1920", nil), ("width=1200, height=\(digits)", nil),
+            ("width=0, height=1920", nil),
+        ] as [(String, CGSize?)] {
+            XCTAssertEqual(EPUBPublication.parseViewportContent(content), expected,
+                           String(content.prefix(60)))
+        }
+    }
+
     // cooViewer-oxr.91: SVG spine の単一 image と viewBox を直接表示用に解決する。
     func testSVGSpineSingleImageUsesResolvedImage() throws {
         let svg = """

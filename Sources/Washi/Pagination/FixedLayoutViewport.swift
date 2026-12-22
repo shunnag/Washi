@@ -3,13 +3,14 @@ import WashiCore
 
 /// 固定レイアウト項目を置く箱の寸法の選び方。画面外の描画・連続スクロール・リーダーが
 /// 同じ選び方と既定の寸法を使う(Washi-6ui)。
-/// 壊れた値の扱いは使う側で違うので、選ぶ処理(`declared`)と直す処理(`sanitized`)を分ける。
+/// 正の有限でない宣言は WashiCore が寸法として認めない。小さすぎる値と大きすぎる値の扱いは
+/// 使う側で違うので、選ぶ処理(`declared`)と直す処理(`sanitized`)を分ける。
 enum FixedLayoutViewport {
     /// 宣言が無い、または使えないときの寸法
     static let fallback = CGSize(width: 1200, height: 1600)
 
     /// 宣言された寸法。device-* の宣言なら描画先の寸法を使う(cooViewer-oxr.50)。
-    /// 宣言された値はそのまま返すので、非有限や 0 以下もありうる。
+    /// 宣言された値はそのまま返すので、1 未満や巨大な値もありうる。
     static func declared(_ info: FixedLayoutPageInfo?, deviceSize: CGSize?) -> CGSize {
         (info?.viewportIsDeviceSized == true ? deviceSize : info?.viewportSize) ?? fallback
     }
