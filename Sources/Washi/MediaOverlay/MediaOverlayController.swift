@@ -134,14 +134,20 @@ final class MediaOverlayController {
     /// 停止してハイライトを消す
     func stop() {
         playbackGeneration &+= 1
+        tearDownPlayback()
+    }
+
+    // MARK: - 内部
+
+    /// 停止と完了に共通の後片付け。状態コールバックからホストが次の再生を始めうるので、
+    /// `playbackGeneration` は呼び出し側が前もって扱う(停止は進め、完了は控える)。
+    private func tearDownPlayback() {
         stopAudio()
         releaseAudioCache()
         clearHighlight()
         overlay = nil
         setPlaying(false)
     }
-
-    // MARK: - 内部
 
     private func stopAudio() {
         ticker?.invalidate(); ticker = nil
@@ -420,11 +426,7 @@ final class MediaOverlayController {
 
     private func finish() {
         let generation = playbackGeneration
-        stopAudio()
-        releaseAudioCache()
-        clearHighlight()
-        overlay = nil
-        setPlaying(false)
+        tearDownPlayback()
         // 状態コールバックは別の本の読み込み・再生の再開・停止を行いうる。
         // 古い完了通知をその新しい操作へ届けない。
         guard generation == playbackGeneration,

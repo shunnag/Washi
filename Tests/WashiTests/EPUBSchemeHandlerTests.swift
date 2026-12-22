@@ -309,6 +309,51 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         XCTAssertEqual(task.receivedData, Data([12, 13, 14, 15]))
     }
 
+    // Washi-6ui: ひな型から組み立てても、送る文字列は 1 文字も変えない。
+    private static let cspWithScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self'"
+    private static let cspWithoutScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'none'; connect-src 'none'; frame-src 'self'"
+
+    /// Washi-6ui: 全体応答と部分応答は、本文・長さ・範囲のヘッダだけが違う。
+    func testWholeAndPartialResponseHeaders() async throws {
+        let handler = EPUBSchemeHandler(publication: try Self.makeImageSpinePublication())
+        let url = try XCTUnwrap(handler.url(forContainerPath: "OEBPS/images/page.png"))
+        let total = EPUBFixtures.tinyPNG.count
+        let cases: [(range: String?, status: Int, body: Data, contentRange: String?)] = [
+            (nil, 200, EPUBFixtures.tinyPNG, nil),
+            ("bytes=2-5", 206, EPUBFixtures.tinyPNG.subdata(in: 2..<6), "bytes 2-5/\(total)"),
+            // 解釈できない範囲と複数範囲は、全体で応える。
+            ("bytes=0-1,4-5", 200, EPUBFixtures.tinyPNG, nil),
+            ("items=0-1", 200, EPUBFixtures.tinyPNG, nil),
+        ]
+        for item in cases {
+            var request = URLRequest(url: url)
+            request.setValue(item.range, forHTTPHeaderField: "Range")
+            let finished = expectation(description: "応答が完了する")
+            let task = RecordingSchemeTask(request: request) { finished.fulfill() }
+            handler.webView(WKWebView(frame: .zero), start: task)
+            await fulfillment(of: [finished], timeout: 30)
+
+            XCTAssertNil(task.failure)
+            XCTAssertEqual(task.receivedData, item.body)
+            let response = try XCTUnwrap(task.response as? HTTPURLResponse)
+            XCTAssertEqual(response.statusCode, item.status)
+            var expected = [
+                "Content-Security-Policy": Self.cspWithoutScripts,
+                "Content-Type": "image/png",
+                "Content-Length": String(item.body.count),
+                "Accept-Ranges": "bytes",
+            ]
+            expected["Content-Range"] = item.contentRange
+            XCTAssertEqual(response.allHeaderFields as? [String: String], expected)
+        }
+    }
+
     /// Washi-hyt: 全体・部分応答のどちらでも、外部読み込みを制限する CSP を欠かさない。
     func testResponsesIncludeContentSecurityPolicy() async throws {
         for allowsScripts in [false, true] {
@@ -334,6 +379,7 @@ final class EPUBSchemeHandlerTests: XCTestCase {
                 XCTAssertEqual(response.statusCode, status)
                 let csp = try XCTUnwrap(response.value(
                     forHTTPHeaderField: "Content-Security-Policy"))
+                XCTAssertEqual(csp, allowsScripts ? Self.cspWithScripts : Self.cspWithoutScripts)
                 let directives = Set(csp.split(separator: ";").map {
                     $0.trimmingCharacters(in: .whitespaces)
                 })

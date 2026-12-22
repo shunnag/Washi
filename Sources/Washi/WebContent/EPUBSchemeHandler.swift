@@ -210,7 +210,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                       !Task.isCancelled else { return nil }
                 // ヘッダ検証で octet-stream になる制御文字付き宣言も、従来どおり補わない。
                 if EPUBMediaType.normalized(payload.mediaType) == EPUBMediaType.css,
-                   !payload.mediaType.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f }) {
+                   !Self.hasHeaderUnsafeBytes(payload.mediaType) {
                     payload.data = EPUBPrefixedCSS.polyfilledStylesheet(payload.data)
                 }
                 return Task.isCancelled ? nil : payload
@@ -303,9 +303,14 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
+    /// ヘッダに載せられない制御文字を含むか。背景の展開処理からも呼ぶ(Washi-6ui)。
+    nonisolated private static func hasHeaderUnsafeBytes(_ value: String) -> Bool {
+        value.utf8.contains { $0 < 0x20 || $0 == 0x7f }
+    }
+
     static func contentType(for mediaType: String, data: Data) -> String {
         // Washi-hyt: 制御文字でヘッダが捨てられ、WebKit の型推測へ戻るのを防ぐ。
-        guard !mediaType.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f }) else {
+        guard !hasHeaderUnsafeBytes(mediaType) else {
             return "application/octet-stream"
         }
         let type = EPUBMediaType.normalized(mediaType)
@@ -396,13 +401,19 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private static let cspAllowingScripts =
+        contentSecurityPolicy(scriptSource: "'self' 'unsafe-inline'")
+    private static let cspDisallowingScripts = contentSecurityPolicy(scriptSource: "'none'")
+
+    // 本のスクリプトを許すかどうかで変わるのは script-src だけ。
+    // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
+    // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
+    // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
+    // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
+    private static func contentSecurityPolicy(scriptSource: String) -> String {
         "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
-        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-        + "script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self'"
-    private static let cspDisallowingScripts =
-        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
-        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-        + "script-src 'none'; connect-src 'none'; frame-src 'self'"
+            + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+            + "script-src \(scriptSource); connect-src 'none'; frame-src 'self'"
+    }
 
     static func isImageWrapperURL(_ url: URL) -> Bool {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -448,48 +459,32 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         // 章送り・census 全項目・サムネイルのたびに同じ CSS/フォントを再 inflate
         // していた。ホスト名は本ごとの UUID なので別の本と取り違えることはなく、
         // データストアは nonPersistent なのでディスクにも残らない。
-        // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
-        // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
-        // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
-        // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
         var headers: [String: String] = [
             "Content-Security-Policy": allowsScripts
                 ? Self.cspAllowingScripts : Self.cspDisallowingScripts,
+            "Content-Type": Self.contentType(for: mediaType, data: data),
+            "Accept-Ranges": "bytes",
         ]
-        let mediaType = Self.contentType(for: mediaType, data: data)
-        headers["Content-Type"] = mediaType
-
+        var statusCode = 200
+        var body = data
         // Range 要求(audio/video のシーク)には 206 で応える
         if let rangeHeader, rangeHeader.hasPrefix("bytes="),
            let range = Self.parseRange(rangeHeader, total: data.count) {
             let base = data.startIndex
-            let slice = data.subdata(in: (base + range.lowerBound)..<(base + range.upperBound))
-            headers["Content-Length"] = String(slice.count)
-            headers["Accept-Ranges"] = "bytes"
+            statusCode = 206
+            body = data.subdata(in: (base + range.lowerBound)..<(base + range.upperBound))
             headers["Content-Range"] =
                 "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(data.count)"
-            guard let response = HTTPURLResponse(
-                url: url, statusCode: 206, httpVersion: "HTTP/1.1",
-                headerFields: headers) else {
-                task.didFailWithError(URLError(.cannotParseResponse))
-                return
-            }
-            task.didReceive(response)
-            task.didReceive(slice)
-            task.didFinish()
-            return
         }
-
-        headers["Content-Length"] = String(data.count)
-        headers["Accept-Ranges"] = "bytes"
+        headers["Content-Length"] = String(body.count)
         guard let response = HTTPURLResponse(
-            url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+            url: url, statusCode: statusCode, httpVersion: "HTTP/1.1",
             headerFields: headers) else {
             task.didFailWithError(URLError(.cannotParseResponse))
             return
         }
         task.didReceive(response)
-        task.didReceive(data)
+        task.didReceive(body)
         task.didFinish()
     }
 
