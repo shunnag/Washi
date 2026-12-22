@@ -93,6 +93,117 @@ final class MediaOverlayPlaybackTests: XCTestCase {
         XCTAssertFalse(controller.isPlaying, "同じ SMIL を鳴らし直して終わらない")
     }
 
+    private static let sharedSMILPath = "OEBPS/text/all.smil"
+
+    private func countedBook(
+        _ entries: [(name: String, data: Data)] = EPUBFixtures.multiDocumentMediaOverlayEntries()
+    ) throws -> (EPUBPublication, ReadCountingReader) {
+        let reader = try ReadCountingReader(entries: entries)
+        let book = try EPUBPublication(
+            url: URL(fileURLWithPath: "/tmp/washi-counted-mo.epub"), reader: reader)
+        return (book, reader)
+    }
+
+    /// Washi-6ui: ホストのメニュー検証と再生の開始は、同じ SMIL を 1 度だけ読む。
+    /// 同じ SMIL を指す隣の項目も読み直さない。
+    func testMenuValidationAndPlaybackReadTheOverlayOnce() throws {
+        let (book, reader) = try countedBook()
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        view.load(publication: book)
+        XCTAssertEqual(reader.readCount(for: Self.sharedSMILPath), 0)
+        for _ in 0..<5 { XCTAssertTrue(view.hasMediaOverlayForCurrentItem) }
+        view.playMediaOverlay()
+        XCTAssertTrue(view.isPlayingMediaOverlay)
+        view.stopMediaOverlay()
+        XCTAssertTrue(view.playMediaOverlay(atSpineIndex: 1, parIndex: 2))
+        XCTAssertEqual(view.mediaOverlayPosition?.parIndex, 2)
+        view.stopMediaOverlay()
+        XCTAssertEqual(reader.readCount(for: Self.sharedSMILPath), 1)
+    }
+
+    /// Washi-6ui: 読めなかった結果と、取消し済みの Task での結果は残さない。
+    func testFailedOverlayReadIsNotRemembered() async throws {
+        let (book, reader) = try countedBook()
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        view.load(publication: book)
+        reader.failNextReads(of: Self.sharedSMILPath)
+        XCTAssertFalse(view.hasMediaOverlayForCurrentItem)
+        let cancelled = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return view.hasMediaOverlayForCurrentItem
+        }
+        let cancelledResult = await cancelled.value
+        XCTAssertFalse(cancelledResult)
+        XCTAssertTrue(view.hasMediaOverlayForCurrentItem)
+        XCTAssertTrue(view.hasMediaOverlayForCurrentItem)
+        XCTAssertEqual(reader.readCount(for: Self.sharedSMILPath), 3)
+    }
+
+    /// Washi-6ui: 覚えるのは表示中の本の 1 件だけ。本を替えたら、SMIL のパスが同じでも
+    /// 前の本の内容を返さない。前の本のコントローラも、新しい本の内容を使わない。
+    func testRememberedOverlayBelongsToTheDisplayedBook() throws {
+        let (first, firstReader) = try countedBook()
+        let entries = EPUBFixtures.multiDocumentMediaOverlayEntries().map { entry in
+            guard entry.name == Self.sharedSMILPath else { return entry }
+            return (name: entry.name, data: Data("""
+                <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body>
+                  <par><text src="a.xhtml#s0"/></par>
+                </body></smil>
+                """.utf8))
+        }
+        let (second, secondReader) = try countedBook(entries)
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        view.load(publication: first)
+        XCTAssertEqual(view.mediaOverlay(forSpineIndex: 0)?.parallels.count, 4)
+
+        view.load(publication: second)
+        XCTAssertNil(view.parsedMediaOverlayCache)
+        XCTAssertEqual(view.mediaOverlay(forSpineIndex: 0)?.parallels.count, 1)
+        XCTAssertEqual(secondReader.readCount(for: Self.sharedSMILPath), 1)
+
+        let stale = MediaOverlayController(
+            reader: view, publication: first, activeClass: "-epub-media-overlay-active")
+        view.mediaOverlayController = stale
+        stale.play(fromSpineIndex: 0, parIndex: 1)
+        XCTAssertEqual(stale.parIndex, 1)
+        stale.stop()
+        XCTAssertEqual(firstReader.readCount(for: Self.sharedSMILPath), 2)
+        XCTAssertEqual(secondReader.readCount(for: Self.sharedSMILPath), 1)
+        XCTAssertEqual(view.parsedMediaOverlayCache?.parallels.count, 1)
+    }
+
+    /// Washi-6ui: 別の SMIL を見たら前の 1 件を手放す。公開 API の
+    /// `EPUBPublication.mediaOverlay(forSpineIndex:)` は従来どおり毎回読む。
+    func testOnlyTheLatestOverlayIsKept() throws {
+        let entries = try EPUBFixtures.replacing(
+            EPUBFixtures.multiDocumentMediaOverlayEntries(), in: "OEBPS/package.opf",
+            of: """
+                <item id="b" href="text/b.xhtml" media-type="application/xhtml+xml"
+                          media-overlay="smil"/>
+                """,
+            with: """
+                <item id="b" href="text/b.xhtml" media-type="application/xhtml+xml"
+                          media-overlay="other"/>
+                <item id="other" href="text/other.smil" media-type="application/smil+xml"/>
+                """)
+        let otherPath = "OEBPS/text/other.smil"
+        let smil = try XCTUnwrap(entries.first { $0.name == Self.sharedSMILPath }).data
+        let (book, reader) = try countedBook(entries + [(name: otherPath, data: smil)])
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        view.load(publication: book)
+        for index in [0, 0, 1, 1, 0] {
+            XCTAssertEqual(view.mediaOverlay(forSpineIndex: index)?.basePath,
+                           index == 0 ? Self.sharedSMILPath : otherPath)
+        }
+        XCTAssertEqual(reader.readCount(for: Self.sharedSMILPath), 2)
+        XCTAssertEqual(reader.readCount(for: otherPath), 1)
+        XCTAssertNil(view.mediaOverlay(forSpineIndex: 2))
+
+        XCTAssertNotNil(book.mediaOverlay(forSpineIndex: 1))
+        XCTAssertNotNil(book.mediaOverlay(forSpineIndex: 1))
+        XCTAssertEqual(reader.readCount(for: otherPath), 3)
+    }
+
     /// 破棄した後もタイマーが起き続けないこと(次の発火で自分を止める)。
     func testTimerStopsAfterControllerIsReleased() throws {
         let book = try publication(parCount: 8)

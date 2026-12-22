@@ -10,7 +10,21 @@ extension EPUBReaderView {
     ///
     /// Whether the current spine item has a media overlay (synchronized audio).
     public var hasMediaOverlayForCurrentItem: Bool {
-        publication?.mediaOverlay(forSpineIndex: currentSpineIndex) != nil
+        mediaOverlay(forSpineIndex: currentSpineIndex) != nil
+    }
+
+    /// 表示中の本の、spine 項目に対応するオーバーレイ。直近の 1 件を使い回す。
+    /// ホストはメニューを開くたびに `hasMediaOverlayForCurrentItem` を見て、再生の開始も
+    /// 同じ SMIL を 2〜3 回引く。そのたびにメインスレッドで展開と XML 解析をしていた
+    /// (Washi-6ui)。朗読 1 冊分の SMIL は大きいので 2 件以上は持たない。読めなかった結果は、
+    /// 取消しや一時的な失敗かもしれないので残さない。
+    func mediaOverlay(forSpineIndex index: Int) -> MediaOverlay? {
+        guard let publication,
+              let path = publication.mediaOverlayPath(forSpineIndex: index) else { return nil }
+        if let cached = parsedMediaOverlayCache, cached.basePath == path { return cached }
+        guard let overlay = publication.mediaOverlay(forSpineIndex: index) else { return nil }
+        parsedMediaOverlayCache = overlay
+        return overlay
     }
 
     /// この本のどこかにメディアオーバーレイがあるか
@@ -79,7 +93,7 @@ extension EPUBReaderView {
         mediaOverlayCommandGeneration &+= 1
         let command = mediaOverlayCommandGeneration
         guard let publication,
-              let overlay = publication.mediaOverlay(forSpineIndex: currentSpineIndex)
+              let overlay = mediaOverlay(forSpineIndex: currentSpineIndex)
         else { return }
         let sourceSpineIndex = currentSpineIndex
         let sourceContext = mediaOverlayDocumentContext()
@@ -148,7 +162,7 @@ extension EPUBReaderView {
                                    atSpineIndex index: Int,
                                    parIndex: Int) -> Bool {
         guard self.publication === publication,
-              publication.mediaOverlay(forSpineIndex: index) != nil else { return false }
+              mediaOverlay(forSpineIndex: index) != nil else { return false }
         configuredMediaOverlayController(for: publication)
             .play(fromSpineIndex: index, parIndex: parIndex)
         return true

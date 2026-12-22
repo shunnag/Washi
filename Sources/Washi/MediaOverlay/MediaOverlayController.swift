@@ -76,7 +76,7 @@ final class MediaOverlayController {
         playbackGeneration &+= 1
         stopAudio()
         spineIndex = index
-        overlay = publication.mediaOverlay(forSpineIndex: index)
+        overlay = mediaOverlay(forSpineIndex: index)
         guard let overlay, !overlay.parallels.isEmpty else {
             finish()
             return
@@ -138,6 +138,15 @@ final class MediaOverlayController {
     }
 
     // MARK: - 内部
+
+    /// 表示中の本なら、解析済みの SMIL をビューと共有する(Washi-6ui)。ビューが別の本へ
+    /// 移っていたら、この本から直接読む。
+    private func mediaOverlay(forSpineIndex index: Int) -> MediaOverlay? {
+        if let reader, reader.publication === publication {
+            return reader.mediaOverlay(forSpineIndex: index)
+        }
+        return publication.mediaOverlay(forSpineIndex: index)
+    }
 
     /// 停止と完了に共通の後片付け。状態コールバックからホストが次の再生を始めうるので、
     /// `playbackGeneration` は呼び出し側が前もって扱う(停止は進め、完了は控える)。
@@ -203,7 +212,7 @@ final class MediaOverlayController {
             else { finish(); return false }
             candidateSpineIndex = nextIndex
             candidateParIndex = 0
-            candidateOverlay = publication.mediaOverlay(forSpineIndex: nextIndex)
+            candidateOverlay = mediaOverlay(forSpineIndex: nextIndex)
             changedItem = true
             shouldSeek = true
             mayContinueAudio = false

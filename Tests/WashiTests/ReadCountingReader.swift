@@ -10,7 +10,9 @@ final class ReadCountingReader: ContainerReader, @unchecked Sendable {
     private var failuresLeft: [String: Int] = [:]
 
     init(entries: [(name: String, data: Data)]) throws {
-        base = ZipContainerReader(archive: try ZipArchive(data: ZipBuilder.build(entries)))
+        // 取消しは展開の途中で検出されるので、無圧縮では作らない。
+        base = ZipContainerReader(
+            archive: try ZipArchive(data: ZipBuilder.build(entries, method: 8)))
     }
 
     /// 次の `count` 回だけ、`path` の読み取りを失敗させる

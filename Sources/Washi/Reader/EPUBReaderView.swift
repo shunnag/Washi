@@ -40,8 +40,11 @@ public final class EPUBReaderView: NSView {
 
     public internal(set) var publication: EPUBPublication? {
         didSet {
-            // page-list の解決結果は本に紐づく(EPUBPublication は不変)
-            if oldValue !== publication { resolvedPrintPageListCache = nil }
+            // page-list と読み上げの解析結果は本に紐づく(EPUBPublication は不変)
+            if oldValue !== publication {
+                resolvedPrintPageListCache = nil
+                parsedMediaOverlayCache = nil
+            }
         }
     }
     public weak var delegate: (any EPUBReaderViewDelegate)?
@@ -119,6 +122,8 @@ public final class EPUBReaderView: NSView {
         let spineIndex: Int?
     }
     var resolvedPrintPageListCache: [ResolvedPrintPage]?
+    /// 直近に解析した SMIL 1 件(`mediaOverlay(forSpineIndex:)` が使う)
+    var parsedMediaOverlayCache: MediaOverlay?
     /// テスト用: applySetupResult を適用した累計回数(連続スクロールの
     /// pageChanged で同じ markers を読み飛ばすことの観測点)
     var appliedSetupResultCount = 0
