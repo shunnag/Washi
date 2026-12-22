@@ -82,6 +82,13 @@ extension EPUBPublication {
         spineIndexByContainerPath[ContainerPath.sanitize(path)]
     }
 
+    /// 解決済みのコンテナ内パスを自身の文書(宣言パスか表示用パス)とする最初の項目。
+    /// spineIndex(forContainerPath:) と違い、代替文書だけのパスは nil で、パスの正規化もしない。
+    /// 代替文書へのリンクを同じ項目へ移すと、断片も注釈も表示していない文書を指すことになる。
+    package func spineIndex(forOwnContainerPath path: String) -> Int? {
+        spineIndexByOwnContainerPath[path]
+    }
+
     /// 指定した spine index が属する章のタイトル。
     ///
     /// The chapter title a spine index belongs to.

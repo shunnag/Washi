@@ -56,6 +56,10 @@ public final class EPUBPublication: Sendable {
     let containerPathByManifestID: [String: String]
     /// cooViewer-oxr.8: 目次解決を呼び出しごとの spine 線形走査にしない。
     package let spineIndexByContainerPath: [String: Int]
+    /// 各項目の宣言パスと表示用パスだけの索引(文書順の先勝ち)。上の索引は先の項目の
+    /// 代替文書が後の項目自身のパスを取ることがあるので、表示中のリンクの行き先は
+    /// こちらで決める(Washi-6ui)。
+    let spineIndexByOwnContainerPath: [String: Int]
     let indexedTOC: [IndexedTOCEntry]
     /// 本文の UTF-8 データを最大 32 MiB、件数は spine 全体を収める枠で FIFO 保持する。
     let extractedTextCache: ExtractedTextCache
@@ -204,7 +208,15 @@ public final class EPUBPublication: Sendable {
 
         var spineIndexByContainerPath: [String: Int] = [:]
         spineIndexByContainerPath.reserveCapacity(readingOrder.count)
+        var spineIndexByOwnContainerPath: [String: Int] = [:]
+        spineIndexByOwnContainerPath.reserveCapacity(readingOrder.count)
         for entry in readingOrder {
+            if spineIndexByOwnContainerPath[entry.containerPath] == nil {
+                spineIndexByOwnContainerPath[entry.containerPath] = entry.spineIndex
+            }
+            if spineIndexByOwnContainerPath[entry.resolvedContainerPath] == nil {
+                spineIndexByOwnContainerPath[entry.resolvedContainerPath] = entry.spineIndex
+            }
             if spineIndexByContainerPath[entry.containerPath] == nil {
                 spineIndexByContainerPath[entry.containerPath] = entry.spineIndex
             }
@@ -224,6 +236,7 @@ public final class EPUBPublication: Sendable {
             }
         }
         self.spineIndexByContainerPath = spineIndexByContainerPath
+        self.spineIndexByOwnContainerPath = spineIndexByOwnContainerPath
 
         // cooViewer-oxr.9: EPUB 3 nav を優先し、toc が空なら NCX で補完する。
         var navigation = EPUBNavigation()

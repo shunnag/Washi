@@ -17,10 +17,8 @@ extension EPUBReaderView {
     public func noteContent(for link: EPUBInternalLink) async -> EPUBNoteContent? {
         guard let publication, let fragment = link.fragment,
               !fragment.isEmpty,
-              let sourceSpineIndex = publication.readingOrder.firstIndex(where: {
-                  $0.resolvedContainerPath == link.containerPath
-                      || $0.containerPath == link.containerPath
-              })
+              let sourceSpineIndex = publication.spineIndex(
+                  forOwnContainerPath: link.containerPath)
         else { return nil }
         let source = publication.readingOrder[sourceSpineIndex]
 
@@ -150,9 +148,7 @@ extension EPUBReaderView {
             href: href,
             containerPath: path,
             fragment: ContainerPath.fragment(of: href),
-            targetSpineIndex: publication.readingOrder.firstIndex {
-                $0.resolvedContainerPath == path || $0.containerPath == path
-            },
+            targetSpineIndex: publication.spineIndex(forOwnContainerPath: path),
             epubType: epubType,
             role: role,
             isNoteReference: epubType?.lowercased().contains("noteref") == true

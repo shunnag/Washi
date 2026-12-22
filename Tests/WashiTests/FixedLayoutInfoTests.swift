@@ -362,6 +362,46 @@ final class FixedLayoutInfoTests: XCTestCase {
             .map(\.id), ["third"])
     }
 
+    /// Washi-6ui: リンクの行き先の索引は、各項目の宣言パスと表示用パスだけを文書順の先勝ちで
+    /// 引く。先の項目の代替文書が後の項目自身でも、後の項目を返す。
+    func testOwnPathIndexIgnoresFallbackChains() throws {
+        let page = Data(EPUBFixtures.chapterXHTML(title: "章", body: "<p>本文</p>").utf8)
+        let publication = try makePublication(
+            manifest: """
+                <item id="cover" href="cover.png" media-type="image/png" fallback="chapter"/>
+                <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml" fallback="extra"/>
+                <item id="extra" href="extra.xhtml" media-type="application/xhtml+xml"/>
+                <item id="data" href="data.json" media-type="application/json" fallback="shown"/>
+                <item id="shown" href="shown.xhtml" media-type="application/xhtml+xml"/>
+                """,
+            spine: ["cover", "chapter", "data", "shown", "chapter"]
+                .map { "<itemref idref=\"\($0)\"/>" }.joined(),
+            resources: [
+                ("OEBPS/cover.png", EPUBFixtures.tinyPNG), ("OEBPS/data.json", Data("{}".utf8)),
+                ("OEBPS/chapter.xhtml", page), ("OEBPS/extra.xhtml", page),
+                ("OEBPS/shown.xhtml", page),
+            ])
+        let expected: [(path: String, own: Int?, any: Int?)] = [
+            ("OEBPS/cover.png", 0, 0),
+            // 項目 0 の代替でもある、項目 1(と 4)自身の文書
+            ("OEBPS/chapter.xhtml", 1, 0),
+            // 代替だけに現れる文書
+            ("OEBPS/extra.xhtml", nil, 0),
+            // 項目 2 は代替文書を表示するので、宣言パスも表示用パスも項目 2
+            ("OEBPS/data.json", 2, 2), ("OEBPS/shown.xhtml", 2, 2),
+            ("OEBPS/missing.xhtml", nil, nil),
+            // 正規化はしない
+            ("/OEBPS/cover.png", nil, 0),
+        ]
+        for (path, own, any) in expected {
+            XCTAssertEqual(publication.spineIndex(forOwnContainerPath: path), own, path)
+            XCTAssertEqual(publication.readingOrder.firstIndex {
+                $0.containerPath == path || $0.resolvedContainerPath == path
+            }, own, path)
+            XCTAssertEqual(publication.spineIndex(forContainerPath: path), any, path)
+        }
+    }
+
     /// Washi-6ui: マニフェスト項目のパスは id ごとに一度だけ解決して使い回す。重複した id は
     /// 先の項目のもので、絶対 URL の項目にはパスが無い。
     func testManifestPathsAreSharedByEveryLookup() throws {
