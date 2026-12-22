@@ -7,8 +7,7 @@ extension EPUBPublication {
     ///
     /// Container path of the cover image.
     public var coverImagePath: String? {
-        guard let item = package.coverImageItem else { return nil }
-        return ContainerPath.resolve(base: package.path, href: item.href)
+        package.coverImageItem.flatMap { containerPathByManifestID[$0.id] }
     }
 
     /// フォールバック連鎖で表紙画像のコンテナ内パスを解決する。ライブラリの

@@ -50,6 +50,10 @@ public final class EPUBPublication: Sendable {
     public let readingOrder: [ReadingOrderItem]
     /// コンテナ内パス → マニフェスト項目(メディアタイプ解決用)
     let manifestByPath: [String: ManifestItem]
+    /// マニフェスト項目の id → コンテナ内パス。href の解決(パーセントデコードと
+    /// `..` の畳み込み)は項目ごとに一度だけ行い、以後はここを引く。id は解析時に
+    /// 一意になっている。解決できない href(絶対 URL)の項目は載せない(Washi-6ui)。
+    let containerPathByManifestID: [String: String]
     /// cooViewer-oxr.8: 目次解決を呼び出しごとの spine 線形走査にしない。
     package let spineIndexByContainerPath: [String: Int]
     let indexedTOC: [IndexedTOCEntry]
@@ -166,19 +170,23 @@ public final class EPUBPublication: Sendable {
         readingOrder.reserveCapacity(package.spine.itemRefs.count)
         var manifestByPath: [String: ManifestItem] = [:]
         manifestByPath.reserveCapacity(package.manifest.count)
+        var containerPathByManifestID: [String: String] = [:]
+        containerPathByManifestID.reserveCapacity(package.manifest.count)
         for item in package.manifest {
             if let path = ContainerPath.resolve(base: packagePath, href: item.href) {
                 manifestByPath[path] = item
+                containerPathByManifestID[item.id] = path
             }
         }
         for itemRef in package.spine.itemRefs {
             guard let item = package.manifestByID[itemRef.idref],
-                  let path = ContainerPath.resolve(base: packagePath, href: item.href)
+                  let path = containerPathByManifestID[item.id]
             else { continue }
             // cooViewer-oxr.16: 宣言項目が非描画形式または欠落なら、fallback
             // 連鎖のうち描画可能かつ実在する最初の項目を表示用に採用する。
             let resolved = Self.resolvedSpineResource(
-                for: item, package: package, packagePath: packagePath,
+                for: item, package: package,
+                containerPathByManifestID: containerPathByManifestID,
                 reader: reader) ?? (item: item, path: path)
             readingOrder.append(ReadingOrderItem(
                 spineIndex: readingOrder.count,
@@ -192,6 +200,7 @@ public final class EPUBPublication: Sendable {
         self.readingOrder = readingOrder
         self.fixedLayoutInfoCache = FixedLayoutInfoCache(entryLimit: readingOrder.count)
         self.manifestByPath = manifestByPath
+        self.containerPathByManifestID = containerPathByManifestID
 
         var spineIndexByContainerPath: [String: Int] = [:]
         spineIndexByContainerPath.reserveCapacity(readingOrder.count)
@@ -208,7 +217,7 @@ public final class EPUBPublication: Sendable {
             // 描画可能な宣言項目でも、代替文書を指す目次・内部リンクを同じ
             // spine へ対応付ける。連鎖が重なる場合は従来の文書順の先勝ちを守る。
             for fallbackItem in Self.fallbackChain(for: entry.item, package: package) {
-                if let path = ContainerPath.resolve(base: packagePath, href: fallbackItem.href),
+                if let path = containerPathByManifestID[fallbackItem.id],
                    spineIndexByContainerPath[path] == nil {
                     spineIndexByContainerPath[path] = entry.spineIndex
                 }
@@ -219,7 +228,7 @@ public final class EPUBPublication: Sendable {
         // cooViewer-oxr.9: EPUB 3 nav を優先し、toc が空なら NCX で補完する。
         var navigation = EPUBNavigation()
         if let navItem = package.navItem,
-           let navPath = ContainerPath.resolve(base: packagePath, href: navItem.href),
+           let navPath = containerPathByManifestID[navItem.id],
            reader.exists(navPath),
            let data = try optionalContainerData(reader, at: navPath),
            let parsed = try? NavigationDocumentParser.parse(data: data, at: navPath) {
@@ -232,8 +241,7 @@ public final class EPUBPublication: Sendable {
                 $0.mediaType.lowercased() == "application/x-dtbncx+xml"
             }
             if let ncxItem,
-               let ncxPath = ContainerPath.resolve(base: packagePath,
-                                                   href: ncxItem.href),
+               let ncxPath = containerPathByManifestID[ncxItem.id],
                reader.exists(ncxPath),
                let data = try optionalContainerData(reader, at: ncxPath),
                let ncx = try? NCXParser.parse(data: data, at: ncxPath) {
@@ -304,17 +312,32 @@ public final class EPUBPublication: Sendable {
     private static func fallbackChain(
         for item: ManifestItem, package: EPUBPackage
     ) -> [ManifestItem] {
-        var chain: [ManifestItem] = [item]
+        var chain: [ManifestItem] = []
+        _ = firstInFallbackChain(of: item, package: package) { member -> Bool? in
+            chain.append(member)
+            return nil
+        }
+        return chain
+    }
+
+    /// フォールバック連鎖を先頭からたどり、`visit` が最初に返した値で打ち切る。
+    /// 循環と、存在しない id への参照は連鎖の終わりとして扱う。大半の項目は
+    /// fallback を持たないので、その場合は Set を作らない(Washi-6ui)。
+    private static func firstInFallbackChain<Value>(
+        of item: ManifestItem, package: EPUBPackage,
+        visit: (ManifestItem) -> Value?
+    ) -> Value? {
+        if let value = visit(item) { return value }
+        guard item.fallback != nil else { return nil }
         var seen: Set<String> = [item.id]
         var current = item
         while let fallbackID = current.fallback,
               let next = package.manifestByID[fallbackID],
-              !seen.contains(fallbackID) {
-            chain.append(next)
-            seen.insert(fallbackID)
+              seen.insert(fallbackID).inserted {
+            if let value = visit(next) { return value }
             current = next
         }
-        return chain
+        return nil
     }
 
     /// cooViewer-oxr.16: spine 表示に使える Core Media Type と XHTML だけを
@@ -327,20 +350,16 @@ public final class EPUBPublication: Sendable {
 
     /// cooViewer-oxr.16: 循環を打ち切りつつ、実在性も含めて fallback を解決する。
     private static func resolvedSpineResource(
-        for item: ManifestItem, package: EPUBPackage, packagePath: String,
+        for item: ManifestItem, package: EPUBPackage,
+        containerPathByManifestID: [String: String],
         reader: any ContainerReader
     ) -> (item: ManifestItem, path: String)? {
-        var current: ManifestItem? = item
-        var seen: Set<String> = []
-        while let candidate = current, seen.insert(candidate.id).inserted {
-            if let path = ContainerPath.resolve(
-                base: packagePath, href: candidate.href),
-               isRenderableSpineItem(candidate), reader.exists(path) {
-                return (candidate, path)
-            }
-            current = candidate.fallback.flatMap { package.manifestByID[$0] }
+        firstInFallbackChain(of: item, package: package) {
+            candidate -> (item: ManifestItem, path: String)? in
+            guard let path = containerPathByManifestID[candidate.id],
+                  isRenderableSpineItem(candidate), reader.exists(path) else { return nil }
+            return (candidate, path)
         }
-        return nil
     }
 
     // MARK: - 基本情報

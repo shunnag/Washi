@@ -362,6 +362,44 @@ final class FixedLayoutInfoTests: XCTestCase {
             .map(\.id), ["third"])
     }
 
+    /// Washi-6ui: マニフェスト項目のパスは id ごとに一度だけ解決して使い回す。重複した id は
+    /// 先の項目のもので、絶対 URL の項目にはパスが無い。
+    func testManifestPathsAreSharedByEveryLookup() throws {
+        let publication = try makePublication(
+            manifest: """
+                <item id="remote" href="http://example.com/a.xhtml" media-type="application/xhtml+xml" fallback="page"/>
+                <item id="page" href="./text/%E7%AB%A0%201.xhtml" media-type="application/xhtml+xml" media-overlay="smil"/>
+                <item id="page" href="text/other.xhtml" media-type="application/xhtml+xml"/>
+                <item id="last" href="text/last.xhtml" media-type="application/xhtml+xml" media-overlay="gone" fallback="remote"/>
+                <item id="silent" href="text/other.xhtml" media-type="application/xhtml+xml" media-overlay="far"/>
+                <item id="smil" href="text/../audio/a%20b.smil" media-type="application/smil+xml"/>
+                <item id="far" href="https://example.com/a.smil" media-type="application/smil+xml"/>
+                <item id="art" href="images/%63over.png" media-type="image/png" properties="cover-image"/>
+                """,
+            spine: "<itemref idref=\"remote\"/><itemref idref=\"page\"/>"
+                + "<itemref idref=\"last\"/><itemref idref=\"silent\"/>",
+            resources: [
+                ("OEBPS/text/章 1.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "1", body: "<p>本文</p>").utf8)),
+                ("OEBPS/text/last.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "2", body: "<p>本文</p>").utf8)),
+                ("OEBPS/text/other.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "3", body: "<p>本文</p>").utf8)),
+                ("OEBPS/images/cover.png", EPUBFixtures.tinyPNG),
+            ])
+        XCTAssertEqual(publication.readingOrder.map(\.containerPath), [
+            "OEBPS/text/章 1.xhtml", "OEBPS/text/last.xhtml", "OEBPS/text/other.xhtml",
+        ])
+        XCTAssertEqual(publication.fallbackChain(for: publication.readingOrder[1].item)
+            .map(\.id), ["last", "remote", "page"])
+        XCTAssertEqual(publication.spineIndex(forContainerPath: "OEBPS/text/章 1.xhtml"), 0)
+        XCTAssertEqual(publication.coverImagePath, "OEBPS/images/cover.png")
+        XCTAssertEqual(publication.mediaOverlayPath(forSpineIndex: 0), "OEBPS/audio/a b.smil")
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 1))
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 2))
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 3))
+    }
+
     private func makeSVGSpinePublication(_ svg: String) throws -> EPUBPublication {
         try makePublication(
             manifest: """
