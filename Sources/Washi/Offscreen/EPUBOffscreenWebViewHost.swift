@@ -92,6 +92,24 @@ final class EPUBOffscreenWebViewHost {
         return didDiscardWebView
     }
 
+    /// リフローの所有者(census とサムネイル)の構築。表示と同じ文書スクリプトを入れ、
+    /// scheme handler は構築のたびに作る。所有者ごとに違う後処理(寸法合わせ、
+    /// 読み込み済み文書の破棄)は呼び出し側に残す(Washi-6ui)。
+    /// ラスタライザは 1 つの handler を使い続けるので、上の入口を直接使う。
+    @discardableResult
+    func prepareForReflow(publication: EPUBPublication, size: NSSize,
+                          allowsScriptedContent: Bool) -> Bool {
+        prepare(
+            size: size, allowsScriptedContent: allowsScriptedContent,
+            makeSchemeHandler: {
+                EPUBSchemeHandler(publication: publication,
+                                  allowsScripts: allowsScriptedContent)
+            },
+            installUserScripts: { controller, handler in
+                EPUBScrollDocument.install(in: controller, handler: handler)
+            })
+    }
+
     /// ウインドウと WKWebView を同寸にそろえる(本番の contentFrame と同寸に
     /// 保つことが innerWidth/Height 一致 = ページ割り一致の前提)。
     func setContentSize(_ size: NSSize) {

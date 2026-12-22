@@ -338,15 +338,9 @@ final class EPUBScreenThumbnailRenderer {
                                  allowsScriptedContent: Bool) {
         // 画面外・非表示・クリック不可(census/ラスタライザと同じ方式)。
         // 寸法は新しい spine 項目を読み込むときにだけそろえる。
-        let didRebuildWebView = host.prepare(
-            size: contentSize, allowsScriptedContent: allowsScriptedContent,
-            makeSchemeHandler: {
-                EPUBSchemeHandler(publication: publication,
-                                  allowsScripts: allowsScriptedContent)
-            },
-            installUserScripts: { controller, handler in
-                EPUBScrollDocument.install(in: controller, handler: handler)
-            })
+        let didRebuildWebView = host.prepareForReflow(
+            publication: publication, size: contentSize,
+            allowsScriptedContent: allowsScriptedContent)
         if didRebuildWebView {
             // cooViewer-oxr.75: 著者スクリプト許可が変われば、構成が不変の
             // WKWebView と scheme handler を同じ条件で作り直す。

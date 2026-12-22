@@ -404,15 +404,8 @@ final class EPUBPaginationCensus {
                                  allowsScriptedContent: Bool) {
         // cooViewer-oxr.75: 著者スクリプト許可が変われば host が WKWebView と
         // scheme handler を作り直す(scheme handler は本に紐づくので毎回作る)。
-        host.prepare(
-            size: contentSize, allowsScriptedContent: allowsScriptedContent,
-            makeSchemeHandler: {
-                EPUBSchemeHandler(publication: publication,
-                                  allowsScripts: allowsScriptedContent)
-            },
-            installUserScripts: { controller, handler in
-                EPUBScrollDocument.install(in: controller, handler: handler)
-            })
+        host.prepareForReflow(publication: publication, size: contentSize,
+                              allowsScriptedContent: allowsScriptedContent)
         // 本番のリフロー時 contentFrame と同寸に保つ(innerWidth/Height 一致が
         // ページ割り一致の前提)
         host.setContentSize(contentSize)
