@@ -565,25 +565,29 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         XCTAssertNil(handler.cachedRangeResource)
     }
 
-    /// Washi-6ui: ラッパーに包むか・spine として描けるかは、Core と同じ正規化で決める。
-    /// 型が空になる宣言(先頭が `;`)は、どちらにも当てはまらない。
-    func testSpineMediaTypesAreNormalizedTheSameWayEverywhere() throws {
-        let cases: [(mediaType: String, wrapped: Bool, renderable: Bool)] = [
-            ("application/xhtml+xml; charset=utf-8", false, true),
-            (" IMAGE/PNG ", true, true),
-            (" IMAGE/PNG ; x=y", true, true),
-            (" Image/SVG+XML ", false, true),
-            ("image/avif", true, false),
-            ("text/html", false, false),
-            (";application/xhtml+xml", false, false),
-            (";image/png", false, false),
-            ("", false, false),
+    /// Washi-6ui: ラッパーに包むか・spine として描けるかを、宣言の書き方ごとに固定する。
+    /// 先頭が `;` の宣言は、Core の fallback 解決では型なし(`core`)だが、
+    /// 表示できるので Washi は次の部分を型として読む。
+    func testSpineMediaTypesDecideWrapperAndRenderability() throws {
+        let cases: [(mediaType: String, wrapped: Bool, renderable: Bool, core: Bool)] = [
+            ("application/xhtml+xml; charset=utf-8", false, true, true),
+            (" IMAGE/PNG ", true, true, true),
+            (" IMAGE/PNG ; x=y", true, true, true),
+            (" Image/SVG+XML ", false, true, true),
+            ("image/avif", true, false, false),
+            ("text/html", false, false, false),
+            (";application/xhtml+xml", false, true, false),
+            (";image/png", true, true, false),
+            (";; IMAGE/PNG ;x=y", true, true, false),
+            (" ;image/png", false, false, false),
+            (";", false, false, false),
+            ("", false, false, false),
         ]
         for item in cases {
             XCTAssertEqual(EPUBSchemeHandler.requiresImageWrapper(item.mediaType),
                            item.wrapped, item.mediaType)
             XCTAssertEqual(EPUBMediaType.isRenderableSpineMediaType(item.mediaType),
-                           item.renderable, item.mediaType)
+                           item.core, item.mediaType)
 
             let publication = try Self.makeImageSpinePublication(
                 path: "page", mediaType: item.mediaType, data: EPUBFixtures.tinyPNG)

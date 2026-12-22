@@ -48,8 +48,10 @@ extension EPUBPublication {
 
     /// Core の公開 API を変えず、既に fallback 解決された項目の形式と実在性を
     /// 確認する。対応形式は Core の解決条件と同じで、未知形式を推測で許可しない。
+    /// 先頭が空の宣言だけは Core より緩く読む(`normalizedSkippingEmptyParts` を参照)。
     func canRenderSpineResource(_ entry: ReadingOrderItem) -> Bool {
-        EPUBMediaType.isRenderableSpineMediaType(entry.resolvedItem.mediaType)
+        let mediaType = EPUBMediaType.normalizedSkippingEmptyParts(entry.resolvedItem.mediaType)
+        return EPUBMediaType.isRenderableSpineMediaType(mediaType)
             && resourceExists(at: entry.resolvedContainerPath)
     }
 }

@@ -290,6 +290,25 @@ final class FixedLayoutInfoTests: XCTestCase {
         XCTAssertNoThrow(try publication.fixedLayoutInfo(forSpineIndex: 2))
     }
 
+    /// Washi-6ui: 先頭が `;` の宣言は fallback 解決では型なしのまま扱い、代替文書があれば
+    /// そちらを使う。無ければ元の項目に留まる(Washi はそれを表示できる)。
+    func testEmptyLeadingMediaTypeDoesNotEndTheFallbackChain() throws {
+        let publication = try makePublication(
+            manifest: """
+                <item id="with" href="a.png" media-type=";image/png" fallback="doc"/>
+                <item id="without" href="b.png" media-type=";image/png"/>
+                <item id="doc" href="doc.xhtml" media-type="application/xhtml+xml"/>
+                """,
+            spine: "<itemref idref=\"with\"/><itemref idref=\"without\"/>",
+            resources: [
+                ("OEBPS/a.png", EPUBFixtures.tinyPNG),
+                ("OEBPS/b.png", EPUBFixtures.tinyPNG),
+                ("OEBPS/doc.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "代替", body: "<p>本文</p>").utf8)),
+            ])
+        XCTAssertEqual(publication.readingOrder.map(\.resolvedItem.id), ["doc", "without"])
+    }
+
     /// 宣言画像を描画できる場合も、中間・終端の fallback 文書を同じ spine に結ぶ。
     func testSpineIndexResolvesEveryFallbackChainMember() throws {
         let publication = try makePublication(

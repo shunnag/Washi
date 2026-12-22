@@ -61,8 +61,19 @@ public enum EPUBMediaType {
         } ?? ""
     }
 
+    /// `normalized` と同じだが、`;` で区切った空の部分を飛ばして最初の型を採る。
+    /// `;image/png` のような壊れた宣言でも、ラッパーの `<img>` に載せれば WebKit が中身から
+    /// 画像と判断して表示できるので、Washi の読み込み可否とラッパーの要否だけで使う(Washi-6ui)。
+    /// 配信する Content-Type や Core の fallback 解決は `normalized` のまま変えない。
+    package static func normalizedSkippingEmptyParts(_ mediaType: String) -> String {
+        mediaType.split(separator: ";", maxSplits: 1).first.map {
+            String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+        } ?? ""
+    }
+
     /// spine の文書として描けるメディアタイプか(XHTML とコア画像タイプ)。Core の
-    /// fallback 解決と Washi の読み込み可否が同じ答えになるよう、ここだけで決める(Washi-6ui)。
+    /// fallback 解決と Washi の読み込み可否が、対応形式の一覧を共有する(Washi-6ui)。
     package static func isRenderableSpineMediaType(_ mediaType: String) -> Bool {
         let type = normalized(mediaType)
         return type == xhtml || coreImageTypes.contains(type)
