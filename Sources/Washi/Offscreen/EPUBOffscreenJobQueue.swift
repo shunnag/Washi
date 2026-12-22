@@ -29,6 +29,25 @@ final class EPUBOffscreenJobQueue {
         priority: TaskPriority = .userInitiated,
         _ body: @escaping @MainActor () async throws -> T
     ) async throws -> T {
+        try await runInOrder(priority: priority, body)
+    }
+
+    /// 失敗を nil で表す非 throwing 版(サムネイル用: 一覧側は空セルの
+    /// まま先へ進める)。先行ジョブの待ちが打ち切られたときも nil。
+    func enqueue<T: Sendable>(
+        priority: TaskPriority = .userInitiated,
+        _ body: @escaping @MainActor () async -> T?
+    ) async -> T? {
+        // body は投げないので、誤りは先行ジョブの待ちの打ち切りだけ
+        try? await runInOrder(priority: priority, body)
+    }
+
+    /// 2 つの版の本体。名前を分けるのは、nil を返す版の中から `enqueue` を呼ぶと
+    /// 自分自身が選ばれうるため(Washi-6ui)。
+    private func runInOrder<T: Sendable>(
+        priority: TaskPriority,
+        _ body: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
         let previous = lastJob
         let job = Task(priority: priority) { () throws -> T in
             guard await EPUBOffscreenWaiting.waitForPredecessor(previous) else {
@@ -39,7 +58,7 @@ final class EPUBOffscreenJobQueue {
         let jobID = UUID()
         jobs[jobID] = { job.cancel() }
         defer { jobs[jobID] = nil }
-        // cooViewer-oxr.53: キャンセルされた待機ジョブが先行ジョブより先に
+        // cooViewer-oxr.53/62: キャンセルされた待機ジョブが先行ジョブより先に
         // 終了しても、次の要求が先行描画を追い越さない FIFO barrier を残す。
         lastJob = Task(priority: priority) {
             _ = await previous?.value
@@ -48,36 +67,7 @@ final class EPUBOffscreenJobQueue {
         return try await withTaskCancellationHandler {
             try await job.value
         } onCancel: {
-            // cooViewer-oxr.53: 非構造化 FIFO ジョブへ呼び出し元の
-            // キャンセルを明示的に伝播する。
-            job.cancel()
-        }
-    }
-
-    /// 失敗を nil で表す非 throwing 版(サムネイル用: 一覧側は空セルの
-    /// まま先へ進める)。先行ジョブの待ちが打ち切られたときも nil。
-    func enqueue<T: Sendable>(
-        priority: TaskPriority = .userInitiated,
-        _ body: @escaping @MainActor () async -> T?
-    ) async -> T? {
-        let previous = lastJob
-        let job = Task(priority: priority) { () -> T? in
-            guard await EPUBOffscreenWaiting.waitForPredecessor(previous) else { return nil }
-            return await body()
-        }
-        let jobID = UUID()
-        jobs[jobID] = { job.cancel() }
-        defer { jobs[jobID] = nil }
-        // cooViewer-oxr.62: キャンセルされた待機ジョブが先行ジョブより先に
-        // 終了しても、次の要求が先行描画を追い越さない FIFO barrier を残す。
-        lastJob = Task(priority: priority) {
-            _ = await previous?.value
-            _ = await job.value
-        }
-        return await withTaskCancellationHandler {
-            await job.value
-        } onCancel: {
-            // cooViewer-oxr.62: 非構造化 FIFO ジョブへ呼び出し元の
+            // cooViewer-oxr.53/62: 非構造化 FIFO ジョブへ呼び出し元の
             // キャンセルを明示的に伝播する。
             job.cancel()
         }
