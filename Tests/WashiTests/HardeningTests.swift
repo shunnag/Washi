@@ -168,6 +168,35 @@ final class HardeningTests: XCTestCase {
         XCTAssertThrowsError(try WashiXML.document(from: Data("<r>&foo;</r>".utf8)))
     }
 
+    /// Washi-6ui: 既知実体を含む整形不良は、置換後のデータを解析したときの失敗を
+    /// そのまま返す(同じデータを解析し直さない)。
+    func testMalformedDocumentWithKnownEntityReportsTheParserError() throws {
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<r><p>猫&nbsp;である</r>"
+        let replaced = xml.replacingOccurrences(of: "&nbsp;", with: "&#160;")
+        var expected: NSError?
+        XCTAssertThrowsError(try XMLDocument(
+            data: Data(replaced.utf8),
+            options: [.nodePreserveWhitespace, .nodeLoadExternalEntitiesNever])) {
+            expected = $0 as NSError
+        }
+        XCTAssertThrowsError(try WashiXML.document(from: Data(xml.utf8))) {
+            let error = $0 as NSError
+            XCTAssertEqual(error.domain, expected?.domain)
+            XCTAssertEqual(error.code, expected?.code)
+            XCTAssertEqual(error.localizedDescription, expected?.localizedDescription)
+        }
+    }
+
+    /// Washi-6ui: 実体を含まないデータの再試行は残す。文字コードを meta だけで
+    /// 宣言した文書は XML として読めないが、復号して UTF-8 に直せば読める。
+    func testMetaCharsetWithoutEntitiesIsRetriedAsUTF8() throws {
+        let encoding = try XCTUnwrap(XMLCharsetDetector.encoding(forCharsetName: "Shift_JIS"))
+        let xml = "<html><head><meta charset=\"Shift_JIS\"/></head><body>①髙㈱の本文</body></html>"
+        let data = try XCTUnwrap(xml.data(using: encoding))
+        XCTAssertThrowsError(try XMLDocument(data: data, options: []), "再試行が要る入力")
+        XCTAssertEqual(try WashiXML.document(from: data).rootElement()?.stringValue, "①髙㈱の本文")
+    }
+
     /// cooViewer-oxr.12/90: XML 宣言がなくても meta charset を使い、CP932 の
     /// 拡張文字と名前実体を同時に失わず復号する。
     func testMetaShiftJISWithoutXMLDeclarationIsDecodedAsCP932() throws {
