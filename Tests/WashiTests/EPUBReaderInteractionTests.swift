@@ -54,6 +54,61 @@ final class EPUBReaderInteractionTests: XCTestCase {
         try EPUBFixtures.singleSpine(bodyHTML: body, name: "washi-reader-interaction")
     }
 
+    /// 倍率の確定は、キー操作では 0.001、ピンチでは 0.01 を超える差だけを変更とみなし、
+    /// 有効範囲に収めて delegate へ 1 回伝える。ピンチの終わりは、変更が無くても
+    /// 視覚倍率と基準の倍率を元へ戻す。
+    func testFontScaleCommitsUseTheirOwnThresholds() throws {
+        final class Delegate: EPUBReaderViewDelegate {
+            var scales: [Double] = []
+            func readerView(_ view: EPUBReaderView, didChangeFontScale scale: Double) {
+                XCTAssertEqual(view.settings.fontScale, scale)
+                scales.append(scale)
+            }
+        }
+        final class Pinch: NSMagnificationGestureRecognizer {
+            var forcedState = NSGestureRecognizer.State.possible
+            override var state: NSGestureRecognizer.State {
+                get { forcedState }
+                set { forcedState = newValue }
+            }
+        }
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        let delegate = Delegate()
+        view.delegate = delegate
+        view.load(publication: try makePublication(body: "<p>本文</p>"))
+        defer { view.unload() }
+
+        for (delta, scale, notified) in [(0.0005, 1.0, false), (0.005, 1.005, true),
+                                         (9, 3, true), (0.5, 3, false), (-9, 0.5, true)] {
+            delegate.scales = []
+            view.adjustFontScale(by: delta)
+            XCTAssertEqual(view.settings.fontScale, scale, accuracy: 1e-9, "\(delta)")
+            XCTAssertEqual(delegate.scales.count, notified ? 1 : 0, "\(delta)")
+        }
+
+        view.settings.fontScale = 1
+        let pinch = Pinch()
+        for (magnification, scale, notified) in [(0.005, 1.0, false), (0.25, 1.25, true),
+                                                 (9, 3, true)] {
+            delegate.scales = []
+            view.settings.fontScale = 1
+            pinch.magnification = 0
+            pinch.forcedState = .began
+            view.handleMagnification(pinch)
+            XCTAssertEqual(view.pinchBaseFontScale, 1)
+            pinch.magnification = magnification
+            pinch.forcedState = .changed
+            view.handleMagnification(pinch)
+            XCTAssertEqual(view.settings.fontScale, 1, "途中では確定しない")
+            pinch.forcedState = .ended
+            view.handleMagnification(pinch)
+            XCTAssertEqual(view.settings.fontScale, scale, accuracy: 1e-9, "\(magnification)")
+            XCTAssertEqual(delegate.scales.count, notified ? 1 : 0, "\(magnification)")
+            XCTAssertNil(view.pinchBaseFontScale)
+            XCTAssertEqual(try view.firstWebView().magnification, 1)
+        }
+    }
+
     /// cooViewer-oxr.34: DOM 選択を検索と同じ正規化本文へ写し、view 矩形へ
     /// 逆写像でき、可視ページを変えずに着地し、clearSelection が nil を
     /// 通知することを検証する。

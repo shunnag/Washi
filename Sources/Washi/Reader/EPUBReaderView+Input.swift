@@ -94,9 +94,7 @@ extension EPUBReaderView {
               !isFixedLayoutItem, let webView, publication != nil else { return }
         let base = pinchBaseFontScale ?? settings.fontScale
         // 確定可能な範囲に対応する視覚倍率へクランプ
-        let target = min(Self.fontScaleRange.upperBound,
-                         max(Self.fontScaleRange.lowerBound,
-                             base * (1 + gesture.magnification)))
+        let target = Self.clampedFontScale(base * (1 + gesture.magnification))
         let previewFactor = target / base
         switch gesture.state {
         case .began:
@@ -107,11 +105,8 @@ extension EPUBReaderView {
         case .ended, .cancelled, .failed:
             webView.magnification = 1
             pinchBaseFontScale = nil
-            guard abs(target - settings.fontScale) > 0.01 else { return }
-            var updated = settings
-            updated.fontScale = target
-            settings = updated  // didSet → 進行率を保った再ページ割り
-            delegate?.readerView(self, didChangeFontScale: target)
+            // キー操作(0.001)より粗く、0.01 以下の差は変更とみなさない
+            commitFontScale(target, threshold: 0.01)
         default:
             break
         }
@@ -121,13 +116,19 @@ extension EPUBReaderView {
     ///
     /// Steps the font scale up or down (for key bindings and menus).
     public func adjustFontScale(by delta: Double) {
-        let target = min(Self.fontScaleRange.upperBound,
-                         max(Self.fontScaleRange.lowerBound,
-                             settings.fontScale + delta))
-        guard abs(target - settings.fontScale) > 0.001 else { return }
+        commitFontScale(Self.clampedFontScale(settings.fontScale + delta), threshold: 0.001)
+    }
+
+    private static func clampedFontScale(_ scale: Double) -> Double {
+        min(fontScaleRange.upperBound, max(fontScaleRange.lowerBound, scale))
+    }
+
+    /// 今との差が `threshold` を超えるときだけ倍率を確定し、delegate へ伝える
+    private func commitFontScale(_ target: Double, threshold: Double) {
+        guard abs(target - settings.fontScale) > threshold else { return }
         var updated = settings
         updated.fontScale = target
-        settings = updated
+        settings = updated  // didSet → 進行率を保った再ページ割り
         delegate?.readerView(self, didChangeFontScale: target)
     }
 
