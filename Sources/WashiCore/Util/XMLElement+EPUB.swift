@@ -45,34 +45,8 @@ extension XMLElement {
             .union(svgSkippedReadableTextElementNames)
             .union(mathMLSkippedReadableTextElementNames)
 
-    static func shouldSkipReadableTextElement(_ element: XMLElement) -> Bool {
-        guard let name = element.localName?.lowercased() else { return false }
-        if alwaysSkippedReadableTextElementNames.contains(name) { return true }
-        let isSVGTarget = svgSkippedReadableTextElementNames.contains(name)
-        let isMathMLTarget = mathMLSkippedReadableTextElementNames.contains(name)
-        // 大半の要素(p/span/a/ruby 等)は候補名ではないため、祖先走査を省く。
-        guard isSVGTarget || isMathMLTarget else { return false }
-        var ancestor: XMLNode? = element
-        while let node = ancestor {
-            if let candidate = node as? XMLElement {
-                let ancestorName = candidate.localName?.lowercased()
-                if isSVGTarget,
-                   candidate.uri == XMLNamespace.svg || ancestorName == "svg"
-                {
-                    return true
-                }
-                if isMathMLTarget,
-                   candidate.uri == XMLNamespace.mathML
-                    || ancestorName == "math"
-                {
-                    return true
-                }
-            }
-            ancestor = node.parent
-        }
-        return false
-    }
-
+    /// 本文として読まない要素か。`insideSVG` と `insideMathML` には、その要素自身が
+    /// svg・math である場合も含めて渡す(目次の文字列と本文抽出が共有する)。
     static func shouldSkipReadableTextElement(
         normalizedName name: String, insideSVG: Bool, insideMathML: Bool
     ) -> Bool {
@@ -146,11 +120,8 @@ extension XMLElement {
             let isMathML = insideMathML
                 || element.uri == XMLNamespace.mathML
                 || name == "math"
-            if Self.alwaysSkippedReadableTextElementNames.contains(name)
-                || (isSVG && Self.svgSkippedReadableTextElementNames.contains(name))
-                || (isMathML
-                    && Self.mathMLSkippedReadableTextElementNames.contains(name))
-            {
+            if Self.shouldSkipReadableTextElement(
+                normalizedName: name, insideSVG: isSVG, insideMathML: isMathML) {
                 return ""
             }
             return (element.children ?? []).map { node in

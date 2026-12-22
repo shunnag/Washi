@@ -5,7 +5,6 @@ enum XMLNamespace {
     static let container = "urn:oasis:names:tc:opendocument:xmlns:container"
     static let opf = "http://www.idpf.org/2007/opf"
     static let dc = "http://purl.org/dc/elements/1.1/"
-    static let xhtml = "http://www.w3.org/1999/xhtml"
     static let epubOps = "http://www.idpf.org/2007/ops"
     static let ncx = "http://www.daisy.org/z3986/2005/ncx/"
     static let xmlEnc = "http://www.w3.org/2001/04/xmlenc#"
