@@ -131,8 +131,12 @@ extension EPUBReaderView {
         guard let publication else { return }
         _ = beginNavigationRequest()
         let locator = currentLocator
+        // 錨への着地を待っていれば、読み込み・復旧と同じく同じ文へ戻る。loadSpineItem は
+        // 錨付きの読み込みを要求の続きとみなして残すので、作り直しで中断した
+        // go(to:textRange:) はここで終わらせる(Washi-6ui)
+        cancelPendingTextRangeRequest()
         rebuildWebView(for: publication)
-        loadSpineItem(at: locator.spineIndex, target: .progression(locator.progression))
+        loadSpineItem(at: locator.spineIndex, target: PendingTarget(restoring: locator))
     }
 
     private func rebuildWebView(for publication: EPUBPublication) {

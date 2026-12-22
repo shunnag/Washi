@@ -133,6 +133,22 @@ final class TextAnchorLandingReportTests: XCTestCase {
         }
     }
 
+    /// Washi-6ui: 錨付きで開いた直後の設定変更がビューを作り直しても、同じページに着地する。
+    /// 進行率だけで戻ると別のページになる位置を保存しておき、錨で戻ったことを確かめる。
+    func testReloadDuringAnchoredLoadLandsOnTheSamePage() async throws {
+        makeReader(size: CGSize(width: 480, height: 360))
+        let book = try pagedBook()
+        let captured = try await captureAnchor(in: book, spineIndex: 0, progression: 0.5)
+        let page = view.pageInItem
+        var anchored = book.locator(forSpineIndex: 0, progression: 0.9)
+        anchored.textOffset = captured.textOffset
+        spy.reports = []
+        view.load(publication: book, at: anchored)
+        view.settings.allowsMediaAutoplay.toggle()
+        await waitForLanding()
+        assertReportsOnlyAtLandedPosition(spineIndex: 0, page: page)
+    }
+
     func testPagedLoadAtAnchorReportsOnlyTheLandedPosition() async throws {
         makeReader(size: CGSize(width: 480, height: 360))
         let book = try pagedBook()

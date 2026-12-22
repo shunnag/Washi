@@ -106,6 +106,58 @@ final class ReaderViewTextAnchorLandingTests: XCTestCase {
         XCTAssertNil(view.textRangeTask)
     }
 
+    /// Washi-6ui: 錨へ戻る途中でビューを作り直しても(設定の変更・WebContent の終了)、
+    /// 保存した文を目的地のまま引き継ぐ。
+    func testReloadKeepsThePendingTextAnchor() throws {
+        let publication = try makePublication()
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        defer { view.unload() }
+        var saved = publication.locator(forSpineIndex: 0, progression: 0.625)
+        saved.textOffset = 420
+        view.load(publication: publication, at: saved)
+        XCTAssertEqual(view.currentLocator, saved)
+
+        view.settings.allowsMediaAutoplay.toggle()
+        guard case .textRange(420, 1, let progression) = view.spineLoad.pendingTarget else {
+            return XCTFail("錨を引き継いでいない: \(view.spineLoad.pendingTarget)")
+        }
+        XCTAssertEqual(progression, 0.625)
+        XCTAssertEqual(view.currentLocator, saved)
+        XCTAssertTrue(view.spineLoad.isAwaitingTextAnchorLanding)
+
+        // 錨の無い位置は進行率へ戻る
+        view.go(to: publication.locator(forSpineIndex: 1, progression: 0.25))
+        view.settings.allowsMediaAutoplay.toggle()
+        guard case .progression(0.25) = view.spineLoad.pendingTarget else {
+            return XCTFail("進行率を引き継いでいない: \(view.spineLoad.pendingTarget)")
+        }
+        XCTAssertEqual(view.currentSpineIndex, 1)
+        XCTAssertNil(view.currentLocator.textOffset)
+        XCTAssertFalse(view.spineLoad.isAwaitingTextAnchorLanding)
+    }
+
+    /// 作り直しは go(to:textRange:) の要求を従来どおり nil で終わらせる(作り直した文書で
+    /// 1 文字だけ探した結果を、要求した範囲の着地として返さない)。行き先は引き継ぐ。
+    func testReloadEndsAPendingTextRangeRequestWithoutALanding() async throws {
+        let publication = try makePublication()
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        defer { view.unload() }
+        view.load(publication: publication)
+        let request = Task {
+            await view.go(to: publication.locator(forSpineIndex: 1, progression: 0.5),
+                          textRange: (utf16Offset: 6, utf16Length: 8))
+        }
+        let queued = await waitUntil(timeout: .seconds(10)) { view.pendingTextRangeRequest != nil }
+        XCTAssertTrue(queued)
+
+        view.settings.allowsMediaAutoplay.toggle()
+        XCTAssertNil(view.pendingTextRangeRequest)
+        let landing = await request.value
+        XCTAssertNil(landing)
+        XCTAssertEqual(view.currentLocator.spineIndex, 1)
+        XCTAssertEqual(view.currentLocator.textOffset, 6)
+    }
+
     /// unload より後に返った旧アンカーの応答は、次の本へ fallback を送らない。
     func testUnloadCancelsInFlightTextAnchorBeforeFallback() async throws {
         let publication = try makePublication()
