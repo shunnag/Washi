@@ -488,7 +488,7 @@ public final class EPUBReaderView: NSView {
                 deviceSizedItems.insert(index)
                 return available
             }
-            let viewport = info?.viewportSize ?? CGSize(width: 1200, height: 1600)
+            let viewport = FixedLayoutViewport.declared(info, deviceSize: available)
             // Washi-1mg: 取消しによる仮寸法は残さず、破損時の既定寸法は再利用する。
             if !Task.isCancelled { sizes[index] = viewport }
             return viewport

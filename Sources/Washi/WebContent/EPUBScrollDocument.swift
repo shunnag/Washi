@@ -106,13 +106,11 @@ enum EPUBScrollDocument {
                     publication.readingOrder[fixed.index])
             ]
             if fixed.roll {
-                let info = dimensions[fixed.index]
-                let size = info?.viewportIsDeviceSized == true
-                    ? CGSize(width: width, height: height)
-                    : (info?.viewportSize ?? CGSize(width: 1200, height: 1600))
                 // 非有限・非正数は既存の固定レイアウトと同じ既定寸法へ戻す。
-                item["width"] = size.width.isFinite && size.width >= 1 ? size.width : 1200
-                item["height"] = size.height.isFinite && size.height >= 1 ? size.height : 1600
+                let size = FixedLayoutViewport.sanitized(FixedLayoutViewport.declared(
+                    dimensions[fixed.index], deviceSize: CGSize(width: width, height: height)))
+                item["width"] = size.width
+                item["height"] = size.height
             }
             return item
         }
