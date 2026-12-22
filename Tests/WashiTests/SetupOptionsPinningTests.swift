@@ -554,9 +554,14 @@ final class SetupOptionsPinningTests: XCTestCase {
 
     /// 対象を減らして素通りしないよう、固定値と対象の名前が過不足なく一致すること。
     func testEveryPinHasACounterpart() async throws {
-        let pins = Self.metricsPins() + Self.numberPins() + Self.degeneratePins()
-            + Self.planPins() + Self.cssPins()
-            + (try Self.offscreenPins()) + (try await Self.readerPins())
+        // 一つの式で連結すると、Swift 6.0〜6.2 の型検査が時間切れになる(macos-15 の CI)。
+        var pins: [Pin] = Self.metricsPins()
+        pins += Self.numberPins()
+        pins += Self.degeneratePins()
+        pins += Self.planPins()
+        pins += Self.cssPins()
+        pins += try Self.offscreenPins()
+        pins += try await Self.readerPins()
         if let path = ProcessInfo.processInfo.environment["WASHI_RECORD_SETUP_PINS"] {
             try Self.fixtureSource(pins).write(
                 to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
