@@ -234,29 +234,31 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
     }
 
     private func optionsJSON(userCSS: String) -> String {
-        let options: [String: Any] = [
+        // 鍵は表示側の setupOptionsJSON() と同じ列挙で書く(文字列は rawValue のまま)
+        let options = [String: Any](setupOptions: [
             // cooViewer-oxr.25: ページ割り規則が変わったリリースでは、旧 census
             // を一度だけ無効化して同じ寸法でも再計測する。
-            "engine": Self.paginationVersion,
-            "width": Double(contentSize.width.rounded(.down)),
-            "height": Double(contentSize.height.rounded(.down)),
-            "gap": gap,
-            "spread": spread,
-            "gutter": gutter,
-            "fixedLayout": false,
-            "flow": renditionFlow.rawValue,
-            "keysEnabled": false,
+            .engine: Self.paginationVersion,
+            .width: Double(contentSize.width.rounded(.down)),
+            .height: Double(contentSize.height.rounded(.down)),
+            .gap: gap,
+            .spread: spread,
+            .gutter: gutter,
+            .fixedLayout: false,
+            .flow: renditionFlow.rawValue,
+            .keysEnabled: false,
             // cooViewer-oxr.60 / cooViewer-oxr.76 / cooViewer-oxr.77:
             // runtime 計測値と著者 CSS より前の既定フォントを全描画経路で共有する。
-            "fontScale": fontScale,
-            "defaultFontCSS": defaultFontCSS,
+            .fontScale: fontScale,
+            .defaultFontCSS: defaultFontCSS,
             // cooViewer-oxr.75: 著者スクリプトの有無で DOM・ページ数が変わるため、
             // オフスクリーン構成と census キーの両方へ含める。
-            "allowsScriptedContent": allowsScriptedContent,
-            "userCSS": userCSS,
+            .allowsScriptedContent: allowsScriptedContent,
+            .userCSS: userCSS,
             // cooViewer-oxr.51: census はこの不透明な文脈から項目ごとの
             // spread と実効余白を再計算する。JS は未知キーを安全に無視する。
-            "_washiMetrics": [
+            // 入れ子の鍵は setupPlan だけが読むので、列挙には含めない。
+            .washiMetrics: [
                 "viewportWidth": Double(viewportSize.width),
                 "viewportHeight": Double(viewportSize.height),
                 "singleTop": insets.top,
@@ -269,7 +271,7 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
                 "spreadRight": (spreadInsets ?? insets).right,
                 "columnMode": columnMode.rawValue,
             ],
-        ]
+        ])
         let data = (try? JSONSerialization.data(
             withJSONObject: options, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(data: data, encoding: .utf8) ?? "{}"
