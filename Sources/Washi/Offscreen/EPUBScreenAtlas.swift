@@ -141,10 +141,7 @@ public final class EPUBScreenAtlas {
         metrics: EPUBScreenMetrics
     ) async -> (counts: [Int], pagesPerScreen: Int)? {
         guard !isInvalidated else { return nil }
-        let m = metrics.applyingRenditionSpread(
-            publication.metadata.rendition.spread)
-            .applyingRenditionFlow(publication.metadata.rendition.layout == .roll
-                ? .scrolledContinuous : publication.metadata.rendition.flow)
+        let m = metrics.applyingPublicationDefaults(of: publication)
         let key = m.censusOptionsJSON
         if let cached = countsCache[key] {
             return (cached, m.pagesPerScreen)
@@ -225,10 +222,7 @@ public final class EPUBScreenAtlas {
                            metrics: EPUBScreenMetrics, isDark: Bool,
                            size: ScreenThumbnailSize) async -> CGImage? {
         guard !isInvalidated else { return nil }
-        let m = metrics.applyingRenditionSpread(
-            publication.metadata.rendition.spread)
-            .applyingRenditionFlow(publication.metadata.rendition.layout == .roll
-                ? .scrolledContinuous : publication.metadata.rendition.flow)
+        let m = metrics.applyingPublicationDefaults(of: publication)
         let renderer = self.renderer
             ?? EPUBScreenThumbnailRenderer(publication: publication,
                                            energyPacer: offscreenEnergyPacer)

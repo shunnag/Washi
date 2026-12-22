@@ -160,18 +160,7 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
     public func applyingRenditionSpread(
         _ renditionSpread: RenditionSpread
     ) -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = insets
-        settings.spreadInsets = spreadInsets
-        settings.columnMode = columnMode
-        settings.pageGap = gap
-        settings.allowsScriptedContent = allowsScriptedContent
-        return EPUBScreenMetrics(
-            viewportSize: viewportSize, settings: settings,
-            renditionSpread: renditionSpread, renditionFlow: renditionFlow,
-            layoutCSS: layoutCSS,
-            themedCSSLight: themedCSSLight, themedCSSDark: themedCSSDark,
-            fontScale: fontScale, defaultFontCSS: defaultFontCSS)
+        rederived(spread: renditionSpread, flow: renditionFlow)
     }
 
     /// フローを反映した画面計画。スクロールでは見開きを使わず、単ページ用余白を使う。
@@ -179,6 +168,22 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
     /// Applies a flow preference. Scrolled content uses one viewport and the
     /// single-page insets, independently of the column preference.
     public func applyingRenditionFlow(_ flow: RenditionFlow) -> EPUBScreenMetrics {
+        rederived(spread: renditionSpread, flow: flow)
+    }
+
+    /// 出版物全体の spread と flow を当てた、census の鍵の基底(roll の本は常に連続
+    /// スクロール)。リーダーと EPUBScreenAtlas が同じ本に同じ鍵を使うための唯一の規則で、
+    /// 食い違うと保存した実測値が黙って使われなくなる(Washi-6ui)。
+    /// cooViewer の CollectionPageMapBuilder も、公開メソッドだけで同じ組み合わせを作る。
+    func applyingPublicationDefaults(of publication: EPUBPublication) -> EPUBScreenMetrics {
+        let rendition = publication.metadata.rendition
+        return rederived(
+            spread: rendition.spread,
+            flow: rendition.layout == .roll ? .scrolledContinuous : rendition.flow)
+    }
+
+    /// CSS は作り直さずに、spread と flow だけを替えて画面を計画し直す。
+    private func rederived(spread: RenditionSpread, flow: RenditionFlow) -> EPUBScreenMetrics {
         var settings = EPUBReaderSettings()
         settings.insets = insets
         settings.spreadInsets = spreadInsets
@@ -187,7 +192,7 @@ public struct EPUBScreenMetrics: Sendable, Equatable {
         settings.allowsScriptedContent = allowsScriptedContent
         return EPUBScreenMetrics(
             viewportSize: viewportSize, settings: settings,
-            renditionSpread: renditionSpread, renditionFlow: flow,
+            renditionSpread: spread, renditionFlow: flow,
             layoutCSS: layoutCSS, themedCSSLight: themedCSSLight,
             themedCSSDark: themedCSSDark, fontScale: fontScale,
             defaultFontCSS: defaultFontCSS)

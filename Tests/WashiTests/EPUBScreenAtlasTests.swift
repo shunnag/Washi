@@ -301,6 +301,50 @@ final class EPUBScreenAtlasTests: XCTestCase {
         XCTAssertEqual(fakeThumbnail.contentSize, derived.contentSize)
     }
 
+    /// リーダー・画面計画・サムネイルは、出版物の既定(spread と flow)を同じ規則で
+    /// 当てた鍵を使う。鍵が 1 つでもずれると、保存した実測値が黙って使われなくなる。
+    /// 期待値は 2 つの公開メソッドを順に当てた形で書き下す(ホストも同じ形で作る)。
+    func testReaderPlanAndThumbnailShareThePublicationDefaults() async throws {
+        let books = [
+            ("auto", try makeSpreadPublication(.auto), RenditionFlow.auto),
+            ("both", try makeSpreadPublication(.both), .auto),
+            ("none", try makeSpreadPublication(.none), .auto),
+            ("scrolled-doc", try scrollPublication(flow: "scrolled-doc"), .scrolledDoc),
+            ("continuous", try scrollPublication(flow: "scrolled-continuous"), .scrolledContinuous),
+            // roll の本は flow の宣言によらず連続スクロール
+            ("roll", try scrollPublication(flow: "paginated", layout: "roll"), .scrolledContinuous),
+        ]
+        var settings = EPUBReaderSettings()
+        settings.fontScale = 1.1
+        settings.spreadInsets = EPUBReaderInsets(top: 32, left: 72, bottom: 28, right: 68)
+        let size = CGSize(width: 900, height: 700)
+        let base = EPUBScreenMetrics(viewportSize: size, settings: settings)
+        let view = EPUBReaderView(frame: NSRect(origin: .zero, size: size))
+        view.spineLoadHandler = { _ in try? makeNavigationTokenForTest() }
+        view.settings = settings
+        defer { view.unload() }
+        XCTAssertEqual(view.censusScreenMetrics, base, "本の無いリーダー")
+
+        for (name, book, flow) in books {
+            let expected = base.applyingRenditionSpread(book.metadata.rendition.spread)
+                .applyingRenditionFlow(flow)
+            view.load(publication: book)
+            XCTAssertEqual(view.censusScreenMetrics, expected, name)
+            XCTAssertEqual(view.censusScreenMetrics.cacheKey, expected.cacheKey, name)
+
+            let census = FakeCensus()
+            let thumbnails = FakeThumbnailRenderer()
+            let atlas = EPUBScreenAtlas(publication: book, census: census, renderer: thumbnails)
+            let plan = await atlas.screenPlan(metrics: base)
+            XCTAssertEqual(plan?.pagesPerScreen, expected.pagesPerScreen, name)
+            XCTAssertEqual(census.measuredKeys, [expected.cacheKey], name)
+            _ = await atlas.thumbnail(
+                spineIndex: 0, pageInItem: 0, metrics: base, isDark: true, width: 100)
+            XCTAssertEqual(thumbnails.optionsJSON, expected.themedOptionsJSON(isDark: true), name)
+            XCTAssertEqual(thumbnails.contentSize, expected.contentSize, name)
+        }
+    }
+
     /// 実 census でも both の論理ページ数が単ページ計画より増えることを比較する
     func testRealCensusDifferentialOracleForBothFixture() async throws {
         let longBody = "<p>\(String(repeating: "長い本文。", count: 3_000))</p>"

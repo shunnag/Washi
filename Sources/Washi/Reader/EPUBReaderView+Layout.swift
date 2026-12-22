@@ -130,11 +130,9 @@ extension EPUBReaderView {
     /// census のキーは表示中の項目で揺らさず、文書既定を基底にする。
     /// 実測時は EPUBPaginationCensus が各 itemref の override を適用する。
     var censusScreenMetrics: EPUBScreenMetrics {
-        EPUBScreenMetrics(
-            viewportSize: bounds.size, settings: settings,
-            renditionSpread: publication?.metadata.rendition.spread ?? .auto)
-            .applyingRenditionFlow(publication?.metadata.rendition.layout == .roll
-                ? .scrolledContinuous : (publication?.metadata.rendition.flow ?? .auto))
+        let metrics = EPUBScreenMetrics(viewportSize: bounds.size, settings: settings)
+        guard let publication else { return metrics }
+        return metrics.applyingPublicationDefaults(of: publication)
     }
 
     func effectiveSpread(forSpineIndex index: Int) -> RenditionSpread {
