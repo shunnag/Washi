@@ -102,6 +102,27 @@ final class FixedLayoutInfoTests: XCTestCase {
         XCTAssertThrowsError(try publication.fixedLayoutInfo(forSpineIndex: publication.readingOrder.count))
     }
 
+    /// Washi-6ui: 固定レイアウト情報を得たあとの画像判定は、その答えを使い回して
+    /// 文書を読み直さない。判定済みの値としても残る。
+    func testSingleImageDetectionReusesFixedLayoutInfo() throws {
+        let reader = FixedLayoutCountingReader(archive: try ZipArchive(
+            data: ZipBuilder.build(EPUBFixtures.fxlComicEntries(), method: 8)))
+        let publication = try EPUBPublication(
+            url: URL(fileURLWithPath: "/tmp/fixed-layout-detection.epub"), reader: reader)
+        for entry in publication.readingOrder {
+            let index = entry.spineIndex
+            let info = try publication.fixedLayoutInfo(forSpineIndex: index)
+            XCTAssertNil(publication.cachedSingleImageItem(atSpineIndex: index))
+            for _ in 0..<2 {
+                XCTAssertEqual(publication.isSingleImageItem(atSpineIndex: index),
+                               info.simpleImagePath != nil)
+            }
+            XCTAssertEqual(publication.cachedSingleImageItem(atSpineIndex: index),
+                           info.simpleImagePath != nil)
+            XCTAssertEqual(reader.readCount(for: entry.resolvedContainerPath), 1)
+        }
+    }
+
     /// 電書協 FXL テンプレートの SVG ラッパー形式でも画像を直接取り出せる
     func testSVGWrappedImagePage() throws {
         let svgPage = """

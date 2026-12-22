@@ -68,11 +68,13 @@ final class SingleImageItemDetectionTests: XCTestCase {
         XCTAssertTrue(EPUBPublication.mayContainImageElement(littleEndian))
     }
 
-    /// 解析を省く章も省かない章も、fixedLayoutInfo と同じ答えになる
+    /// 解析を省く章も省かない章も、fixedLayoutInfo と同じ答えになる。
+    /// Washi-6ui: 判定は固定レイアウト情報のキャッシュも使うので、互いのキャッシュを
+    /// 見ない別々の本で両方の順に求めて比べる。
     func testDetectionMatchesFixedLayoutInfo() throws {
         let image = "<img src=\"../images/page.png\"/>"
         let utf16Image = xhtml(image, encoding: "UTF-16")
-        let cases: [(document: Data, expected: Bool?)] = [
+        var cases: [(document: Data, expected: Bool?)] = [
             (Data(xhtml(image).utf8), true),
             // 文字だけの大きな章(解析を省く)
             (Data(xhtml("<p>" + String(repeating: "本文", count: 5_000) + "</p>").utf8), false),
@@ -85,12 +87,29 @@ final class SingleImageItemDetectionTests: XCTestCase {
                         + "</svg:svg></div>").utf8), nil),
             (Data([0xFF, 0xFE]) + (utf16Image.data(using: .utf16LittleEndian) ?? Data()), nil),
         ]
-        let book = try makeBook(cases.map { $0.document })
+        cases += EPUBFixtures.imagePageDetectionCases.map {
+            (Data(xhtml($0.body).utf8), $0.expected)
+        }
+        // 解析できない文書・拒否される文書・外部 URL の画像・空の文書
+        cases += [
+            (Data(xhtml(image + "<p>").utf8), false),
+            (Data(("<!DOCTYPE html [<!ENTITY b \"&b;\">]>" + xhtml(image)).utf8), false),
+            (Data(xhtml("<img src=\"http://example.com/a.png\"/>").utf8), false),
+            (Data(), false),
+        ]
+        let documents = cases.map { $0.document }
+        let detectedFirst = try makeBook(documents)
+        let infoFirst = try makeBook(documents)
         for (index, item) in cases.enumerated() {
-            let reference = (try? book.fixedLayoutInfo(forSpineIndex: index))?
+            let detected = detectedFirst.isSingleImageItem(atSpineIndex: index)
+            let reference = try infoFirst.fixedLayoutInfo(forSpineIndex: index)
                 .simpleImagePath != nil
-            XCTAssertEqual(book.isSingleImageItem(atSpineIndex: index), reference,
+            XCTAssertEqual(detected, reference, "item \(index)")
+            XCTAssertEqual(infoFirst.isSingleImageItem(atSpineIndex: index), reference,
                            "item \(index)")
+            XCTAssertEqual(
+                try detectedFirst.fixedLayoutInfo(forSpineIndex: index).simpleImagePath != nil,
+                reference, "item \(index)")
             if let expected = item.expected {
                 XCTAssertEqual(reference, expected, "item \(index)")
             }

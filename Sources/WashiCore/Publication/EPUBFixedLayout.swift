@@ -100,6 +100,11 @@ extension EPUBPublication {
     package func isSingleImageItem(atSpineIndex index: Int) -> Bool {
         guard readingOrder.indices.contains(index) else { return false }
         return singleImageItemCache.item(index) {
+            // 固定レイアウト情報を先に得ていれば、答えはその中にある。展開も解析もし直さない
+            // (Washi-6ui)。逆向きには使えない: ここでの判定は寸法を求めていない。
+            if let known = fixedLayoutInfoCache.value(for: index) {
+                return known.simpleImagePath != nil
+            }
             let entry = readingOrder[index]
             // 画像・SVG の spine 項目は、ヘッダーだけを見る fixedLayoutInfo に任せる
             if EPUBMediaType.normalized(entry.resolvedItem.mediaType).hasPrefix("image/") {
