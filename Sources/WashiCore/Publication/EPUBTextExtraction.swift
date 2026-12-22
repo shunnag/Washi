@@ -211,7 +211,7 @@ extension EPUBPublication {
 
     // cooViewer-oxr.10: spine の本文解析対象を EPUB 内容文書へ限定する。
     private static let textExtractableMediaTypes: Set<String> = [
-        "application/xhtml+xml", "text/html", "image/svg+xml",
+        EPUBMediaType.xhtml, "text/html", EPUBMediaType.svg,
     ]
 
 }

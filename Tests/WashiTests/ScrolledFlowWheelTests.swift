@@ -410,6 +410,33 @@ final class ScrolledFlowWheelTests: XCTestCase {
         }
     }
 
+    /// 横書きの連続表示では、行単位のホイールも WebKit がピクセルに直して章へ渡す。
+    /// native が受ける縦書きと同じ 1 行の量で動く(Washi-6ui)。
+    func testLineWheelReachesChaptersInPixels() async throws {
+        let harness = ScrolledFlowWheelHarness()
+        defer { harness.close() }
+        try await harness.load(try scrollPublication(
+            flow: "scrolled-continuous", modes: ["horizontal-tb", "horizontal-tb"]))
+        _ = try await harness.reader.evaluateForTest("""
+            globalThis.__wheelUnits = [];
+            for (const frame of document.querySelectorAll('iframe')) {
+                frame.contentDocument.addEventListener('wheel', event => {
+                    globalThis.__wheelUnits.push([event.deltaMode, event.deltaY]);
+                }, { capture:true, passive:true });
+            }
+            return true;
+            """)
+        let initial = try await harness.offset()
+        try harness.send(dy: -3, precise: false, phase: 0)
+        let moved = try await harness.waitForMovement(from: initial)
+        let expected = 3 * Double(WheelInput.pixelsPerLine)
+        XCTAssertEqual(moved - initial, expected, accuracy: 0.5)
+        let units = try await harness.reader.evaluateForTest("return globalThis.__wheelUnits;")
+        XCTAssertEqual(units as? [[Double]], [[0, expected]])
+        let metrics = try await harness.metrics()
+        XCTAssertEqual(metrics["nativeCalls"] as? Int, 0)
+    }
+
     func testWheelClampsAtEdgesAndExplicitNavigationStillCrossesSpineBoundaries() async throws {
         for flow in ["scrolled-doc", "scrolled-continuous"] {
             for mode in ["horizontal-tb", "vertical-rl"] {

@@ -119,13 +119,14 @@ final class EPUBItemSetupPlannerTests: XCTestCase {
             viewportSize: CGSize(width: 900, height: 700), settings: EPUBReaderSettings())
         let planner = EPUBItemSetupPlanner(optionsJSON: metrics.cacheKey)
 
+        @MainActor final class Progress { var isPlanned = false }
         /// 計画を待つあいだに、メイン actor の別の仕事が割り込んだか
         func yieldsWhilePlanning(_ index: Int) async -> Bool {
-            var planned = false
-            let other = Task { @MainActor in !planned }
+            let progress = Progress()
+            let other = Task { @MainActor in !progress.isPlanned }
             let plan = await planner.plan(
                 forSpineIndex: index, of: book, fallbackSize: metrics.contentSize)
-            planned = true
+            progress.isPlanned = true
             let full = EPUBScreenMetrics.fillsViewport(book, spineIndex: index)
             XCTAssertEqual(full, [true, false, false, true, true][index], "spine \(index)")
             XCTAssertEqual(plan.contentSize == CGSize(width: 900, height: 700), full)

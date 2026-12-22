@@ -157,8 +157,7 @@ extension EPUBReaderView {
     }
 
     static func clampedProgression(_ value: Double) -> Double {
-        guard !value.isNaN else { return 0 }
-        return min(1, max(0, value))
+        EPUBLocator.clampedProgression(value)
     }
 
     // MARK: - 画面サムネイル(ホストの一覧 UI 用)

@@ -83,7 +83,8 @@ public struct EPUBLocator: Sendable, Equatable, Codable {
         try values.encodeIfPresent(textOffset, forKey: .textOffset)
     }
 
-    private static func clampedProgression(_ value: Double) -> Double {
+    // 進行率を 0〜1 に収める(NaN は 0)。JS から来た値を扱う Washi 側も使う(Washi-6ui)。
+    package static func clampedProgression(_ value: Double) -> Double {
         guard !value.isNaN else { return 0 }
         return min(1, max(0, value))
     }

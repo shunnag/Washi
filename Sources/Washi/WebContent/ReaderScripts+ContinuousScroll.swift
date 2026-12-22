@@ -158,6 +158,8 @@ extension ReaderScripts {
             item.original = { showPage: child.showPage, showProgression: child.showProgression };
             child.hostPost = message => route(item, message);
             child.scrollHostWheel = event => {
+                // macOS の WebKit は行単位のホイールも 1 行 = 40px に直して渡すので
+                // (WheelInput.pixelsPerLine)、行とページの単位は念のための受け皿。
                 const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? viewport() : 1;
                 const delta = horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
                     ? event.deltaX * (negative ? -1 : 1) : event.deltaY;
