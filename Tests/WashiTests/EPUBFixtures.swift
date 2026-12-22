@@ -342,6 +342,15 @@ extension EPUBFixtures {
         try publication(singleSpineEntries(bodyHTML: bodyHTML), name: name)
     }
 
+    /// 画面外の計測に使う、余白の無い 420x600 のメトリクス
+    static func censusMetrics(fontScale: Double = 1) -> EPUBScreenMetrics {
+        var settings = EPUBReaderSettings()
+        settings.insets = .zero
+        settings.fontScale = fontScale
+        return EPUBScreenMetrics(
+            viewportSize: CGSize(width: 420, height: 600), settings: settings)
+    }
+
     /// `path` の項目の中の `target` を `replacement` に置き換えた entries を返す。
     /// 項目が無い・`target` が含まれない(フィクスチャが変わった)場合はテスト失敗にする
     static func replacing(_ entries: [(name: String, data: Data)], in path: String,

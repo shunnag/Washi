@@ -53,7 +53,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         for pixels in [Int.min, -1, 0, 8193, Int.max] {
             let image = await renderer.thumbnail(
                 spineIndex: 0, pageInItem: 0, optionsJSON: "{}",
-                contentSize: makeMetrics().contentSize, size: .maxPixelSize(pixels))
+                contentSize: EPUBFixtures.censusMetrics().contentSize, size: .maxPixelSize(pixels))
             XCTAssertNil(image)
             XCTAssertFalse(renderer.hasLiveWebView)
         }
@@ -65,7 +65,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         for publication in [try makeSmallPublication(), try makeFXLPublication()] {
             let atlas = EPUBScreenAtlas(publication: publication)
             defer { atlas.invalidate() }
-            let metrics = makeMetrics()
+            let metrics = EPUBFixtures.censusMetrics()
             for pixels in [256, 255, 1] {
                 let image = await Task.detached(priority: .utility) {
                     await atlas.thumbnail(
@@ -154,7 +154,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
 
         guard await renderer.thumbnail(
@@ -186,7 +186,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
 
         guard await renderer.thumbnail(
@@ -216,7 +216,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
         guard await renderer.thumbnail(
             spineIndex: 0, pageInItem: 0, optionsJSON: options,
@@ -346,13 +346,6 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
 
     private func makeFXLPublication() throws -> EPUBPublication {
         try EPUBFixtures.fxlComic(name: "washi-thumbnail-fxl-idle-release")
-    }
-
-    private func makeMetrics() -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = .zero
-        return EPUBScreenMetrics(
-            viewportSize: CGSize(width: 420, height: 600), settings: settings)
     }
 }
 

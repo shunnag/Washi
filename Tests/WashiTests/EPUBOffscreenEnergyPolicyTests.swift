@@ -280,7 +280,7 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
             energyPacer: recorder.makePacer(state: state, policy: .followSystem))
         recorder.onPause = { _ in census.invalidate() }
         let publication = try makeThreeItemPublication(name: "washi-energy-census-invalidate")
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let result = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -368,7 +368,7 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
         let pacer = recorder.makePacer(state: state, policy: .unrestricted)
         let census = EPUBPaginationCensus(energyPacer: pacer)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         func measureFXL() async -> [Int]? {
             await census.measure(publication: publication, optionsJSON: metrics.censusOptionsJSON,
                                  contentSize: metrics.contentSize)
@@ -412,7 +412,7 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
         let census = EPUBPaginationCensus(
             energyPacer: recorder.makePacer(state: state, policy: .followSystem))
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let outcome = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -492,7 +492,7 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
 
         atlas.offscreenEnergyPolicy = .followSystem
         XCTAssertEqual(pacer.policy, .followSystem)
-        guard let plan = await atlas.screenPlan(metrics: makeMetrics()) else {
+        guard let plan = await atlas.screenPlan(metrics: EPUBFixtures.censusMetrics()) else {
             return try failOrSkipIfWebKitUnavailable()
         }
 
@@ -528,7 +528,7 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
 
     private func measure(_ census: EPUBPaginationCensus,
                          _ publication: EPUBPublication) async -> [Int]? {
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         return await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
             contentSize: metrics.contentSize)
@@ -536,18 +536,11 @@ final class EPUBOffscreenEnergyPolicyTests: XCTestCase {
 
     private func thumbnail(_ renderer: EPUBScreenThumbnailRenderer,
                            spineIndex: Int) async -> CGImage? {
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         return await renderer.thumbnail(
             spineIndex: spineIndex, pageInItem: 0,
             optionsJSON: metrics.themedOptionsJSON(isDark: false),
             contentSize: metrics.contentSize, snapshotWidth: 120)
-    }
-
-    private func makeMetrics() -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = .zero
-        return EPUBScreenMetrics(
-            viewportSize: CGSize(width: 420, height: 600), settings: settings)
     }
 
     /// リフロー 3 項目の本(全項目を WebKit で読み込むので、休止の回数が項目数に一致する)。

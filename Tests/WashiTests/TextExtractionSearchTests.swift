@@ -1,4 +1,3 @@
-@preconcurrency import Darwin
 import Foundation
 import XCTest
 @testable import WashiCore
@@ -261,18 +260,6 @@ final class TextExtractionSearchTests: XCTestCase {
             print("[Washi search memory] characters=\(count) before=\(before) after=\(after) growth=\(growth) ratio=\(Double(growth) / Double(count))")
         }
         withExtendedLifetime(hits) {}
-    }
-
-    private func residentByteCount() -> UInt64? {
-        var info = mach_task_basic_info_data_t()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<mach_task_basic_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? info.resident_size : nil
     }
 
     /// 期待する原文から位置を独立に求め、文字単位と UTF-16 単位の両方で切り出す。

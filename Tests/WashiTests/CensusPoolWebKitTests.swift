@@ -8,7 +8,7 @@ final class CensusPoolWebKitTests: XCTestCase {
     func testPoolMatchesSerialIdleReleasesEveryHostAndRebuilds() async throws {
         try requireOptIn()
         let publication = try makePublication()
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics(fontScale: 1.25)
         let serial = makeCensus(maximumWorkers: 1)
         let idle = ManualOffscreenIdleScheduler()
         let pool = EPUBPaginationCensus(idleTimerScheduler: idle.scheduler, resourceBudget: Self.budget, poolExpansionThreshold: .zero)
@@ -33,7 +33,7 @@ final class CensusPoolWebKitTests: XCTestCase {
     func testPoolInterruptionReturnsPrefixAndResumeMatchesSerial() async throws {
         try requireOptIn()
         let publication = try makePublication()
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics(fontScale: 1.25)
         let serial = makeCensus(maximumWorkers: 1)
         defer { serial.invalidate() }
         let measured = await serial.measure(
@@ -60,7 +60,7 @@ final class CensusPoolWebKitTests: XCTestCase {
     func testCancellationClosesAllHostsAndEveryFirstSetupUsesUserInitiated() async throws {
         try requireOptIn()
         let publication = try makePublication()
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics(fontScale: 1.25)
         var task: Task<EPUBPaginationCensus.Outcome, Never>?
         var basePriorities: [TaskPriority?] = []
         let pool = EPUBPaginationCensus(javaScriptTimeoutScheduler: { delay, action in
@@ -85,7 +85,7 @@ final class CensusPoolWebKitTests: XCTestCase {
     func testPoolOverLimitBookReturnsIncompleteWithoutMeasuring() async throws {
         try requireOptIn()
         let publication = try makePublication()
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics(fontScale: 1.25)
         let pool = EPUBPaginationCensus(
             maximumMeasuredItems: 6, resourceBudget: Self.budget,
             poolExpansionThreshold: .zero)
@@ -104,7 +104,7 @@ final class CensusPoolWebKitTests: XCTestCase {
     func testConcurrentMeasuresDoNotShareInFlightNavigation() async throws {
         try requireOptIn()
         let publication = try makePublication()
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics(fontScale: 1.25)
         let pool = makeCensus(maximumWorkers: 4)
         defer { pool.invalidate() }
         async let first = pool.measure(publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -129,13 +129,6 @@ final class CensusPoolWebKitTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["WASHI_CENSUS_POOL_WEBKIT"] == "1" else {
             throw XCTSkip("sandbox 外で WASHI_CENSUS_POOL_WEBKIT=1 を指定してください")
         }
-    }
-
-    private func makeMetrics() -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = .zero
-        settings.fontScale = 1.25
-        return EPUBScreenMetrics(viewportSize: CGSize(width: 420, height: 600), settings: settings)
     }
 
     private func makePublication() throws -> EPUBPublication {

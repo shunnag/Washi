@@ -14,7 +14,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let census = EPUBPaginationCensus(
             idleTimerScheduler: scheduler.scheduler)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         guard let first = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -44,7 +44,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let census = EPUBPaginationCensus(
             idleTimerScheduler: scheduler.scheduler)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         guard let first = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
             contentSize: metrics.contentSize) else {
@@ -117,7 +117,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let census = EPUBPaginationCensus(
             javaScriptTimeoutScheduler: timeout.scheduler)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         // 正常な計測条件のまま、JS の応答より先に Swift 側の期限を発火する。
         let timedOut = await census.measure(
@@ -149,7 +149,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
             javaScriptTimeoutScheduler: invalidator.scheduler)
         defer { census.invalidate() }
         invalidator.onTrigger = { [weak census] in census?.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let interrupted = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -175,7 +175,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
     /// 配列になる(大きい本を非表示のたびに先頭から測り直さないための前提)。
     func testInterruptedMeasureResumesFromFirstUnmeasuredItem() async throws {
         let publication = try EPUBFixtures.verticalNovel(name: "washi-census-resume")
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let reference = EPUBPaginationCensus()
         defer { reference.invalidate() }
         guard let full = await reference.measure(
@@ -213,7 +213,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let publication = try makeTwoItemReflowPublication()
         let census = EPUBPaginationCensus()
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let outcome = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -230,7 +230,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let publication = try makeTwoItemReflowPublication()
         let census = EPUBPaginationCensus(maximumMeasuredItems: 1)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let first = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -251,7 +251,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let publication = try makeTwoItemReflowPublication()
         let census = EPUBPaginationCensus(maximumMeasuredItems: 2)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let outcome = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -264,7 +264,7 @@ final class EPUBPaginationCensusTests: XCTestCase {
         let publication = try makeTwoItemReflowPublication()
         let census = EPUBPaginationCensus(maximumMeasuredItems: 0)
         defer { census.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
 
         let outcome = await census.measure(
             publication: publication, optionsJSON: metrics.censusOptionsJSON,
@@ -373,12 +373,5 @@ final class EPUBPaginationCensusTests: XCTestCase {
             EPUBFixtures.reflowSpreadEntries(
                 renditionSpread: .none, bodyHTML: "<p>Idle census lifecycle fixture.</p>"),
             name: "washi-census-idle-release")
-    }
-
-    private func makeMetrics() -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = .zero
-        return EPUBScreenMetrics(
-            viewportSize: CGSize(width: 420, height: 600), settings: settings)
     }
 }

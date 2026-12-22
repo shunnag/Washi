@@ -80,8 +80,7 @@ final class FixedLayoutInfoTests: XCTestCase {
         let opf = try XCTUnwrap(String(data: entries[opfIndex].data, encoding: .utf8))
             .replacingOccurrences(of: "href=\"p002.xhtml\"", with: "href=\"p001.xhtml\"")
         entries[opfIndex].data = Data(opf.utf8)
-        let reader = FixedLayoutCountingReader(archive: try ZipArchive(
-            data: ZipBuilder.build(entries, method: 8)))
+        let reader = try ReadCountingReader(entries: entries)
         let publication = try EPUBPublication(
             url: URL(fileURLWithPath: "/tmp/fixed-layout-cache.epub"), reader: reader)
         let path = "OEBPS/p001.xhtml"
@@ -105,8 +104,7 @@ final class FixedLayoutInfoTests: XCTestCase {
     /// Washi-6ui: 固定レイアウト情報を得たあとの画像判定は、その答えを使い回して
     /// 文書を読み直さない。判定済みの値としても残る。
     func testSingleImageDetectionReusesFixedLayoutInfo() throws {
-        let reader = FixedLayoutCountingReader(archive: try ZipArchive(
-            data: ZipBuilder.build(EPUBFixtures.fxlComicEntries(), method: 8)))
+        let reader = try ReadCountingReader(entries: EPUBFixtures.fxlComicEntries())
         let publication = try EPUBPublication(
             url: URL(fileURLWithPath: "/tmp/fixed-layout-detection.epub"), reader: reader)
         for entry in publication.readingOrder {
@@ -521,28 +519,5 @@ final class FixedLayoutInfoTests: XCTestCase {
         CGImageDestinationAddImage(destination, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return output as Data
-    }
-}
-
-private final class FixedLayoutCountingReader: ContainerReader, @unchecked Sendable {
-    private let base: ZipContainerReader
-    private let lock = NSLock()
-    private var readCounts: [String: Int] = [:]
-
-    init(archive: ZipArchive) { base = ZipContainerReader(archive: archive) }
-    var allPaths: [String] { base.allPaths }
-    func exists(_ path: String) -> Bool { base.exists(path) }
-
-    func read(_ path: String) throws -> Data {
-        lock.lock()
-        readCounts[path, default: 0] += 1
-        lock.unlock()
-        return try base.read(path)
-    }
-
-    func readCount(for path: String) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return readCounts[path, default: 0]
     }
 }
