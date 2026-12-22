@@ -43,8 +43,4 @@ struct WebContentReloadLimiter {
         entries[spineIndex] = entry
         return .reload(after: delays[attempt - 1])
     }
-
-    mutating func reset() {
-        entries.removeAll()
-    }
 }

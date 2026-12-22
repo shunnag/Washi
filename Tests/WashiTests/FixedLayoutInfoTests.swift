@@ -80,8 +80,7 @@ final class FixedLayoutInfoTests: XCTestCase {
         let opf = try XCTUnwrap(String(data: entries[opfIndex].data, encoding: .utf8))
             .replacingOccurrences(of: "href=\"p002.xhtml\"", with: "href=\"p001.xhtml\"")
         entries[opfIndex].data = Data(opf.utf8)
-        let reader = FixedLayoutCountingReader(archive: try ZipArchive(
-            data: ZipBuilder.build(entries, method: 8)))
+        let reader = try ReadCountingReader(entries: entries)
         let publication = try EPUBPublication(
             url: URL(fileURLWithPath: "/tmp/fixed-layout-cache.epub"), reader: reader)
         let path = "OEBPS/p001.xhtml"
@@ -100,6 +99,26 @@ final class FixedLayoutInfoTests: XCTestCase {
         XCTAssertEqual(reader.readCount(for: path), 2)
         XCTAssertThrowsError(try publication.fixedLayoutInfo(forSpineIndex: -1))
         XCTAssertThrowsError(try publication.fixedLayoutInfo(forSpineIndex: publication.readingOrder.count))
+    }
+
+    /// Washi-6ui: 固定レイアウト情報を得たあとの画像判定は、その答えを使い回して
+    /// 文書を読み直さない。判定済みの値としても残る。
+    func testSingleImageDetectionReusesFixedLayoutInfo() throws {
+        let reader = try ReadCountingReader(entries: EPUBFixtures.fxlComicEntries())
+        let publication = try EPUBPublication(
+            url: URL(fileURLWithPath: "/tmp/fixed-layout-detection.epub"), reader: reader)
+        for entry in publication.readingOrder {
+            let index = entry.spineIndex
+            let info = try publication.fixedLayoutInfo(forSpineIndex: index)
+            XCTAssertNil(publication.cachedSingleImageItem(atSpineIndex: index))
+            for _ in 0..<2 {
+                XCTAssertEqual(publication.isSingleImageItem(atSpineIndex: index),
+                               info.simpleImagePath != nil)
+            }
+            XCTAssertEqual(publication.cachedSingleImageItem(atSpineIndex: index),
+                           info.simpleImagePath != nil)
+            XCTAssertEqual(reader.readCount(for: entry.resolvedContainerPath), 1)
+        }
     }
 
     /// 電書協 FXL テンプレートの SVG ラッパー形式でも画像を直接取り出せる
@@ -161,6 +180,36 @@ final class FixedLayoutInfoTests: XCTestCase {
             let info = try publication.fixedLayoutInfo(forSpineIndex: 0)
             XCTAssertNil(info.viewportSize, "variant \(index)")
             XCTAssertTrue(info.viewportIsDeviceSized, "variant \(index)")
+        }
+    }
+
+    /// 寸法は、両辺が正の有限のときだけ返す。使えない宣言は無いものとして次の候補へ進む。
+    /// ホストは値をそのまま整数にすることがあり、非有限の値では止まってしまう(Washi-6ui)。
+    func testViewportSizeIsPositiveAndFiniteOrMissing() throws {
+        let digits = String(repeating: "9", count: 400)
+        for (attributes, expected) in [
+            (#"viewBox="0 0 800 600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 0.707 1""#, CGSize(width: 0.707, height: 1)),
+            (#"width="800px" height="600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 1e30 2e30""#, CGSize(width: 1e30, height: 2e30)),
+            (#"viewBox="0 0 inf inf" width="800" height="600""#, CGSize(width: 800, height: 600)),
+            (#"viewBox="0 0 inf 600""#, nil), (#"viewBox="0 0 600 nan""#, nil),
+            ("viewBox=\"0 0 \(digits) \(digits)\"", nil),
+            (#"width="inf" height="600""#, nil), (#"width="600" height="nan""#, nil),
+            (#"width="0" height="600""#, nil), (#"width="600" height="-5""#, nil),
+        ] as [(String, CGSize?)] {
+            let info = try makeSVGSpinePublication(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" \(attributes)><rect/></svg>")
+                .fixedLayoutInfo(forSpineIndex: 0)
+            XCTAssertEqual(info.viewportSize, expected, String(attributes.prefix(60)))
+        }
+        for (content, expected) in [
+            ("width=1200, height=1920", CGSize(width: 1200, height: 1920)),
+            ("width=\(digits), height=1920", nil), ("width=1200, height=\(digits)", nil),
+            ("width=0, height=1920", nil),
+        ] as [(String, CGSize?)] {
+            XCTAssertEqual(EPUBPublication.parseViewportContent(content), expected,
+                           String(content.prefix(60)))
         }
     }
 
@@ -269,6 +318,25 @@ final class FixedLayoutInfoTests: XCTestCase {
         XCTAssertNoThrow(try publication.fixedLayoutInfo(forSpineIndex: 2))
     }
 
+    /// Washi-6ui: 先頭が `;` の宣言は fallback 解決では型なしのまま扱い、代替文書があれば
+    /// そちらを使う。無ければ元の項目に留まる(Washi はそれを表示できる)。
+    func testEmptyLeadingMediaTypeDoesNotEndTheFallbackChain() throws {
+        let publication = try makePublication(
+            manifest: """
+                <item id="with" href="a.png" media-type=";image/png" fallback="doc"/>
+                <item id="without" href="b.png" media-type=";image/png"/>
+                <item id="doc" href="doc.xhtml" media-type="application/xhtml+xml"/>
+                """,
+            spine: "<itemref idref=\"with\"/><itemref idref=\"without\"/>",
+            resources: [
+                ("OEBPS/a.png", EPUBFixtures.tinyPNG),
+                ("OEBPS/b.png", EPUBFixtures.tinyPNG),
+                ("OEBPS/doc.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "代替", body: "<p>本文</p>").utf8)),
+            ])
+        XCTAssertEqual(publication.readingOrder.map(\.resolvedItem.id), ["doc", "without"])
+    }
+
     /// 宣言画像を描画できる場合も、中間・終端の fallback 文書を同じ spine に結ぶ。
     func testSpineIndexResolvesEveryFallbackChainMember() throws {
         let publication = try makePublication(
@@ -341,6 +409,84 @@ final class FixedLayoutInfoTests: XCTestCase {
             .map(\.id), ["third"])
     }
 
+    /// Washi-6ui: リンクの行き先の索引は、各項目の宣言パスと表示用パスだけを文書順の先勝ちで
+    /// 引く。先の項目の代替文書が後の項目自身でも、後の項目を返す。
+    func testOwnPathIndexIgnoresFallbackChains() throws {
+        let page = Data(EPUBFixtures.chapterXHTML(title: "章", body: "<p>本文</p>").utf8)
+        let publication = try makePublication(
+            manifest: """
+                <item id="cover" href="cover.png" media-type="image/png" fallback="chapter"/>
+                <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml" fallback="extra"/>
+                <item id="extra" href="extra.xhtml" media-type="application/xhtml+xml"/>
+                <item id="data" href="data.json" media-type="application/json" fallback="shown"/>
+                <item id="shown" href="shown.xhtml" media-type="application/xhtml+xml"/>
+                """,
+            spine: ["cover", "chapter", "data", "shown", "chapter"]
+                .map { "<itemref idref=\"\($0)\"/>" }.joined(),
+            resources: [
+                ("OEBPS/cover.png", EPUBFixtures.tinyPNG), ("OEBPS/data.json", Data("{}".utf8)),
+                ("OEBPS/chapter.xhtml", page), ("OEBPS/extra.xhtml", page),
+                ("OEBPS/shown.xhtml", page),
+            ])
+        let expected: [(path: String, own: Int?, any: Int?)] = [
+            ("OEBPS/cover.png", 0, 0),
+            // 項目 0 の代替でもある、項目 1(と 4)自身の文書
+            ("OEBPS/chapter.xhtml", 1, 0),
+            // 代替だけに現れる文書
+            ("OEBPS/extra.xhtml", nil, 0),
+            // 項目 2 は代替文書を表示するので、宣言パスも表示用パスも項目 2
+            ("OEBPS/data.json", 2, 2), ("OEBPS/shown.xhtml", 2, 2),
+            ("OEBPS/missing.xhtml", nil, nil),
+            // 正規化はしない
+            ("/OEBPS/cover.png", nil, 0),
+        ]
+        for (path, own, any) in expected {
+            XCTAssertEqual(publication.spineIndex(forOwnContainerPath: path), own, path)
+            XCTAssertEqual(publication.readingOrder.firstIndex {
+                $0.containerPath == path || $0.resolvedContainerPath == path
+            }, own, path)
+            XCTAssertEqual(publication.spineIndex(forContainerPath: path), any, path)
+        }
+    }
+
+    /// Washi-6ui: マニフェスト項目のパスは id ごとに一度だけ解決して使い回す。重複した id は
+    /// 先の項目のもので、絶対 URL の項目にはパスが無い。
+    func testManifestPathsAreSharedByEveryLookup() throws {
+        let publication = try makePublication(
+            manifest: """
+                <item id="remote" href="http://example.com/a.xhtml" media-type="application/xhtml+xml" fallback="page"/>
+                <item id="page" href="./text/%E7%AB%A0%201.xhtml" media-type="application/xhtml+xml" media-overlay="smil"/>
+                <item id="page" href="text/other.xhtml" media-type="application/xhtml+xml"/>
+                <item id="last" href="text/last.xhtml" media-type="application/xhtml+xml" media-overlay="gone" fallback="remote"/>
+                <item id="silent" href="text/other.xhtml" media-type="application/xhtml+xml" media-overlay="far"/>
+                <item id="smil" href="text/../audio/a%20b.smil" media-type="application/smil+xml"/>
+                <item id="far" href="https://example.com/a.smil" media-type="application/smil+xml"/>
+                <item id="art" href="images/%63over.png" media-type="image/png" properties="cover-image"/>
+                """,
+            spine: "<itemref idref=\"remote\"/><itemref idref=\"page\"/>"
+                + "<itemref idref=\"last\"/><itemref idref=\"silent\"/>",
+            resources: [
+                ("OEBPS/text/章 1.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "1", body: "<p>本文</p>").utf8)),
+                ("OEBPS/text/last.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "2", body: "<p>本文</p>").utf8)),
+                ("OEBPS/text/other.xhtml", Data(EPUBFixtures.chapterXHTML(
+                    title: "3", body: "<p>本文</p>").utf8)),
+                ("OEBPS/images/cover.png", EPUBFixtures.tinyPNG),
+            ])
+        XCTAssertEqual(publication.readingOrder.map(\.containerPath), [
+            "OEBPS/text/章 1.xhtml", "OEBPS/text/last.xhtml", "OEBPS/text/other.xhtml",
+        ])
+        XCTAssertEqual(publication.fallbackChain(for: publication.readingOrder[1].item)
+            .map(\.id), ["last", "remote", "page"])
+        XCTAssertEqual(publication.spineIndex(forContainerPath: "OEBPS/text/章 1.xhtml"), 0)
+        XCTAssertEqual(publication.coverImagePath, "OEBPS/images/cover.png")
+        XCTAssertEqual(publication.mediaOverlayPath(forSpineIndex: 0), "OEBPS/audio/a b.smil")
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 1))
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 2))
+        XCTAssertNil(publication.mediaOverlayPath(forSpineIndex: 3))
+    }
+
     private func makeSVGSpinePublication(_ svg: String) throws -> EPUBPublication {
         try makePublication(
             manifest: """
@@ -403,28 +549,5 @@ final class FixedLayoutInfoTests: XCTestCase {
         CGImageDestinationAddImage(destination, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return output as Data
-    }
-}
-
-private final class FixedLayoutCountingReader: ContainerReader, @unchecked Sendable {
-    private let base: ZipContainerReader
-    private let lock = NSLock()
-    private var readCounts: [String: Int] = [:]
-
-    init(archive: ZipArchive) { base = ZipContainerReader(archive: archive) }
-    var allPaths: [String] { base.allPaths }
-    func exists(_ path: String) -> Bool { base.exists(path) }
-
-    func read(_ path: String) throws -> Data {
-        lock.lock()
-        readCounts[path, default: 0] += 1
-        lock.unlock()
-        return try base.read(path)
-    }
-
-    func readCount(for path: String) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return readCounts[path, default: 0]
     }
 }

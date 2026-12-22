@@ -33,6 +33,29 @@ final class ImagePageLayoutTests: XCTestCase {
         try await assertImageRect(harness, width: 640, height: 400)
     }
 
+    /// Washi-6ui: 先頭が `;` の壊れた宣言でも、ラスター画像の spine はこれまでどおり
+    /// 表示できる。応答の型は octet-stream になるが、ラッパーの `<img>` なら WebKit が
+    /// 中身から画像と判断する。
+    func testImageSpineWithEmptyLeadingMediaTypeIsDisplayed() async throws {
+        let entries = try EPUBFixtures.replacing(
+            Self.imageSpineEntries(), in: "OEBPS/package.opf",
+            of: "media-type=\"image/png\"", with: "media-type=\";image/png\"")
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        let delegate = ReaderObservationSpy()
+        view.delegate = delegate
+        let window = makeOffscreenWindow(containing: view)
+        defer { closeReader(view, in: window, teardown: .unload) }
+        view.load(publication: try EPUBFixtures.publication(entries, name: "washi-empty-type"))
+        XCTAssertTrue(delegate.failures.isEmpty, "\(delegate.failures)")
+        let web = try view.firstWebView()
+        try await waitUntilShown(web, delegate, after: 0)
+        let sizes = await view.callWashiReturning("""
+            return Array.from(document.images, (image) => [image.naturalWidth, image.naturalHeight]);
+            """) as? [[Int]]
+        XCTAssertEqual(sizes, [[12, 18]])
+        XCTAssertTrue(delegate.failures.isEmpty)
+    }
+
     func testSVGWithNonePreservesAspectRatio() async throws {
         try await checkLayout(body: svgBody(preserveAspectRatio: "none"), isSVG: true)
     }

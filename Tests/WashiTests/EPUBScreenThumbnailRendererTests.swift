@@ -53,7 +53,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         for pixels in [Int.min, -1, 0, 8193, Int.max] {
             let image = await renderer.thumbnail(
                 spineIndex: 0, pageInItem: 0, optionsJSON: "{}",
-                contentSize: makeMetrics().contentSize, size: .maxPixelSize(pixels))
+                contentSize: EPUBFixtures.censusMetrics().contentSize, size: .maxPixelSize(pixels))
             XCTAssertNil(image)
             XCTAssertFalse(renderer.hasLiveWebView)
         }
@@ -65,7 +65,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         for publication in [try makeSmallPublication(), try makeFXLPublication()] {
             let atlas = EPUBScreenAtlas(publication: publication)
             defer { atlas.invalidate() }
-            let metrics = makeMetrics()
+            let metrics = EPUBFixtures.censusMetrics()
             for pixels in [256, 255, 1] {
                 let image = await Task.detached(priority: .utility) {
                     await atlas.thumbnail(
@@ -78,6 +78,74 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         }
     }
 
+    /// 同じ項目の画面を続けて描くとき、CSS の全文を含む setup JSON を画面ごとに
+    /// 解析し直さない(Washi-6ui)。条件が変われば導き直す。
+    func testConsecutiveScreensDeriveTheItemSetupOnce() async throws {
+        let publication = try EPUBFixtures.publication(
+            EPUBFixtures.reflowSpreadEntries(
+                renditionSpread: .none,
+                bodyHTML: "<p>" + String(repeating: "本文。", count: 800) + "</p>"),
+            name: "washi-thumbnail-item-setup")
+        let renderer = EPUBScreenThumbnailRenderer(publication: publication)
+        defer { renderer.invalidate() }
+        let marker = "item-setup-parse-count"
+        func options(isDark: Bool) -> (json: String, size: CGSize) {
+            var settings = EPUBReaderSettings()
+            settings.insets = .zero
+            settings.userCSS = "/* \(marker) */"
+            let metrics = EPUBScreenMetrics(
+                viewportSize: CGSize(width: 420, height: 600), settings: settings)
+            return (metrics.themedOptionsJSON(isDark: isDark), metrics.contentSize)
+        }
+        let light = options(isDark: false), dark = options(isDark: true)
+        let counter = try JSONParseCounter(marker: marker)
+        defer { counter.stop() }
+
+        guard await renderer.thumbnail(
+            spineIndex: 0, pageInItem: 0, optionsJSON: light.json,
+            contentSize: light.size, snapshotWidth: 60) != nil else {
+            return try failOrSkipIfWebKitUnavailable()
+        }
+        XCTAssertGreaterThan(counter.take(), 0, "数えられていない")
+        for page in 1...3 {
+            let image = await renderer.thumbnail(
+                spineIndex: 0, pageInItem: page, optionsJSON: light.json,
+                contentSize: light.size, snapshotWidth: 60)
+            XCTAssertNotNil(image)
+        }
+        XCTAssertEqual(counter.take(), 0, "同じ項目の続きの画面")
+
+        let darkImage = await renderer.thumbnail(
+            spineIndex: 0, pageInItem: 0, optionsJSON: dark.json,
+            contentSize: dark.size, snapshotWidth: 60)
+        XCTAssertNotNil(darkImage)
+        XCTAssertGreaterThan(counter.take(), 0, "配色が変われば導き直す")
+    }
+
+    /// 固定レイアウトの項目は専用のラスタライザで描き、setup を使わない。基底 JSON から
+    /// 読むのは著者スクリプトの許可だけで、それも画面ごとには読み直さない(Washi-6ui)。
+    func testFixedLayoutScreensDoNotDeriveASetup() async throws {
+        let publication = try makeFXLPublication()
+        let renderer = EPUBScreenThumbnailRenderer(publication: publication)
+        defer { renderer.invalidate() }
+        let marker = "fixed-layout-parse-count"
+        var settings = EPUBReaderSettings()
+        settings.userCSS = "/* \(marker) */"
+        let metrics = EPUBScreenMetrics(
+            viewportSize: CGSize(width: 420, height: 600), settings: settings)
+        let options = metrics.themedOptionsJSON(isDark: false)
+        let counter = try JSONParseCounter(marker: marker)
+        defer { counter.stop() }
+        for index in 0..<2 {
+            guard await renderer.thumbnail(
+                spineIndex: index, pageInItem: 0, optionsJSON: options,
+                contentSize: metrics.contentSize, snapshotWidth: 60) != nil else {
+                return try failOrSkipIfWebKitUnavailable()
+            }
+            XCTAssertEqual(counter.take(), index == 0 ? 1 : 0, "spine \(index)")
+        }
+    }
+
     /// cooViewer-oxr.68: レンダー完了後の idle 期限で不可視 WebKit を解放し、
     /// 次の要求では同じ renderer が遅延再構築して再び画像を返す。
     func testIdleReleaseTearsDownWebViewAndNextThumbnailRebuilds() async throws {
@@ -86,7 +154,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
 
         guard await renderer.thumbnail(
@@ -118,7 +186,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
 
         guard await renderer.thumbnail(
@@ -148,7 +216,7 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
         let renderer = EPUBScreenThumbnailRenderer(
             publication: publication, idleTimerScheduler: scheduler.scheduler)
         defer { renderer.invalidate() }
-        let metrics = makeMetrics()
+        let metrics = EPUBFixtures.censusMetrics()
         let options = metrics.themedOptionsJSON(isDark: false)
         guard await renderer.thumbnail(
             spineIndex: 0, pageInItem: 0, optionsJSON: options,
@@ -279,11 +347,48 @@ final class EPUBScreenThumbnailRendererTests: XCTestCase {
     private func makeFXLPublication() throws -> EPUBPublication {
         try EPUBFixtures.fxlComic(name: "washi-thumbnail-fxl-idle-release")
     }
+}
 
-    private func makeMetrics() -> EPUBScreenMetrics {
-        var settings = EPUBReaderSettings()
-        settings.insets = .zero
-        return EPUBScreenMetrics(
-            viewportSize: CGSize(width: 420, height: 600), settings: settings)
+/// 印を含む JSON の解析回数を数える。本体に観測点を足さずに、繰り返しの解析が
+/// 無いことを確かめるための道具(解析はそのまま Foundation へ渡す)。
+private final class JSONParseCounter: @unchecked Sendable {
+    private typealias Function = @convention(c) (
+        AnyClass, Selector, NSData, UInt, UnsafeMutablePointer<NSError?>?
+    ) -> AnyObject?
+
+    private let lock = NSLock()
+    private var count = 0
+    private let method: Method
+    private let original: IMP
+
+    init(marker: String) throws {
+        let selector = NSSelectorFromString("JSONObjectWithData:options:error:")
+        let method = try XCTUnwrap(class_getClassMethod(JSONSerialization.self, selector))
+        self.method = method
+        original = method_getImplementation(method)
+        let callOriginal = unsafeBitCast(original, to: Function.self)
+        let needle = Data(marker.utf8)
+        let block: @convention(block) (
+            AnyClass, NSData, UInt, UnsafeMutablePointer<NSError?>?
+        ) -> AnyObject? = { [weak self] type, data, options, error in
+            if (data as Data).range(of: needle) != nil { self?.add() }
+            return callOriginal(type, selector, data, options, error)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
     }
+
+    private func add() {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+    }
+
+    /// 前回からの回数
+    func take() -> Int {
+        lock.lock()
+        defer { lock.unlock(); count = 0 }
+        return count
+    }
+
+    func stop() { method_setImplementation(method, original) }
 }

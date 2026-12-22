@@ -142,6 +142,53 @@ final class InternalLinkTests: XCTestCase {
         XCTAssertFalse(view.canGoBack)
     }
 
+    /// Washi-6ui: 代替文書にも挙げられた章へのリンクはその章を指し、代替としてだけ現れる
+    /// 文書へのリンクは行き先を持たない。
+    func testLinksResolveToTheItemThatOwnsTheDocument() async throws {
+        func page(_ body: String) -> Data {
+            Data(EPUBFixtures.chapterXHTML(title: "章", body: body).utf8)
+        }
+        var entries = EPUBFixtures.singleSpineEntries(bodyHTML: "<p>本文</p>")
+        entries = try EPUBFixtures.replacing(
+            entries, in: "OEBPS/package.opf", of: "</manifest>",
+            with: "<item id=\"plate\" href=\"text/plate.xhtml\" fallback=\"notes\" "
+                + "media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"notes\" href=\"text/notes.xhtml\" fallback=\"spare\" "
+                + "media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"spare\" href=\"text/spare.xhtml\" "
+                + "media-type=\"application/xhtml+xml\"/></manifest>")
+        entries = try EPUBFixtures.replacing(
+            entries, in: "OEBPS/package.opf", of: "</spine>",
+            with: "<itemref idref=\"plate\"/><itemref idref=\"notes\"/></spine>")
+        entries.append(("OEBPS/text/plate.xhtml", page("<p id=\"n1\">図版</p>")))
+        entries.append(("OEBPS/text/notes.xhtml", page("<p id=\"n1\">注の本文</p>")))
+        entries.append(("OEBPS/text/spare.xhtml", page("<p id=\"n1\">代替</p>")))
+        let publication = try EPUBFixtures.publication(entries, name: "washi-link-owner")
+        XCTAssertEqual(publication.spineIndex(forContainerPath: "OEBPS/text/notes.xhtml"), 1)
+
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        let delegate = InternalLinkDelegateSpy()
+        view.delegate = delegate
+        view.load(publication: publication)
+        defer { view.cancelPageCensus() }
+
+        view.handleScriptMessage(["type": "link", "href": "spare.xhtml#n1"])
+        let spare = try XCTUnwrap(delegate.links.last)
+        XCTAssertNil(spare.targetSpineIndex)
+        XCTAssertEqual(view.currentSpineIndex, 0)
+        XCTAssertFalse(view.canGoBack)
+        let spareNote = await view.noteContent(for: spare)
+        XCTAssertNil(spareNote)
+
+        view.handleScriptMessage(["type": "link", "href": "notes.xhtml#n1"])
+        let notes = try XCTUnwrap(delegate.links.last)
+        XCTAssertEqual(notes.targetSpineIndex, 2)
+        XCTAssertEqual(view.currentSpineIndex, 2)
+        let note = await view.noteContent(for: notes)
+        XCTAssertEqual(note?.sourceSpineIndex, 2)
+        XCTAssertEqual(note?.text, "注の本文")
+    }
+
     /// Washi-94p: 合成・未申告の link では外部アプリを開かず、実入力だけを許可する。
     func testExternalScriptMessagesRequireTrustedEvent() throws {
         final class Delegate: EPUBReaderViewDelegate {

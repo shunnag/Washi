@@ -188,6 +188,44 @@ final class ScreenMetricsTests: XCTestCase {
             renditionSpread: .landscape))
     }
 
+    /// Washi-6ui: メトリクスを組み立てない見開き判定が、組み立てた結果と一致する
+    func testPlannedSpreadMatchesFullMetrics() {
+        var settings = EPUBReaderSettings()
+        settings.insets = EPUBReaderInsets(top: 10, left: 30, bottom: 10, right: 30)
+        settings.spreadInsets = EPUBReaderInsets(top: 10, left: 90, bottom: 10, right: 90)
+        let viewports = [
+            CGSize.zero, CGSize(width: 40, height: 40), CGSize(width: 759, height: 500),
+            CGSize(width: 760, height: 500), CGSize(width: 760, height: 900),
+            CGSize(width: 1_400, height: 900),
+        ]
+        var spreads = 0
+        for columnMode in [EPUBColumnMode.auto, .single, .double] {
+            settings.columnMode = columnMode
+            for spread in [RenditionSpread.auto, .none, .landscape, .both] {
+                for flow in [RenditionFlow.auto, .paginated, .scrolledDoc, .scrolledContinuous] {
+                    for viewport in viewports {
+                        let planned = EPUBScreenMetrics.plannedSpread(
+                            viewportSize: viewport, settings: settings,
+                            renditionSpread: spread, flow: flow)
+                        let metrics = EPUBScreenMetrics(
+                            viewportSize: viewport, settings: settings, renditionSpread: spread)
+                            .applyingRenditionFlow(flow)
+                        let context = "\(columnMode) \(spread) \(flow) \(viewport)"
+                        XCTAssertEqual(planned, metrics.pagesPerScreen == 2, context)
+                        XCTAssertEqual(planned, metrics.spread, context)
+                        if flow == .scrolledDoc || flow == .scrolledContinuous {
+                            XCTAssertFalse(planned, context)
+                        }
+                        if planned { spreads += 1 }
+                    }
+                }
+            }
+        }
+        // スクロール以外の 2 つの flow で、双方の結果が出る組み合わせになっている
+        XCTAssertGreaterThan(spreads, 0)
+        XCTAssertLessThan(spreads, 3 * 4 * 2 * viewports.count)
+    }
+
     /// 見開き専用の余白(spreadInsets)がモードに応じて使い分けられる
     func testSpreadInsetsPerMode() {
         var settings = EPUBReaderSettings()

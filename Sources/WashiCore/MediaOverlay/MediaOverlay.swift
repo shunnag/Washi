@@ -65,10 +65,9 @@ extension EPUBPublication {
     /// documents, adjacent items refer to the same SMIL. Used as an identifier
     /// to avoid restarting the same overlay from the beginning.
     public func mediaOverlayPath(forSpineIndex index: Int) -> String? {
-        guard readingOrder.indices.contains(index) else { return nil }
-        guard let overlayID = readingOrder[index].item.mediaOverlay,
-              let overlayItem = package.manifestByID[overlayID] else { return nil }
-        return containerPath(forHref: overlayItem.href, relativeTo: package.path)
+        guard readingOrder.indices.contains(index),
+              let overlayID = readingOrder[index].item.mediaOverlay else { return nil }
+        return containerPathByManifestID[overlayID]
     }
 
     /// spine 項目に対応するメディアオーバーレイを読み込む(なければ nil)。

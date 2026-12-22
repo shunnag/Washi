@@ -110,6 +110,93 @@ final class ReaderViewSpreadSetupTests: XCTestCase {
         XCTAssertEqual(view.plannedPagesPerScreen, 1)
     }
 
+    /// Washi-6ui: 余白・本文領域・計画ページ数が、項目ごとの spread と flow を含む画面計画と
+    /// 一致する(判定だけを切り出した経路が screenMetrics(for:spineIndex:) からずれない)
+    func testActiveInsetsAndContentFrameFollowScreenMetrics() throws {
+        let overrides = [
+            "", "rendition:spread-none", "rendition:spread-both", "rendition:spread-landscape",
+            "rendition:flow-scrolled-doc", "rendition:flow-scrolled-continuous",
+            "rendition:spread-both rendition:flow-scrolled-doc", "rendition:flow-paginated",
+        ]
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        defer { view.unload() }
+        var settings = EPUBReaderSettings()
+        settings.insets = EPUBReaderInsets(top: 11, left: 31, bottom: 13, right: 37)
+        settings.spreadInsets = EPUBReaderInsets(top: 17, left: 91, bottom: 19, right: 97)
+        var planned: Set<Int> = []
+        for flow in ["auto", "scrolled-doc"] {
+            view.load(publication: try scrollPublication(
+                flow: flow, modes: overrides.map { _ in "horizontal-tb" }, overrides: overrides))
+            for columnMode in [EPUBColumnMode.auto, .single, .double] {
+                settings.columnMode = columnMode
+                view.settings = settings
+                for size in [NSSize(width: 600, height: 900), NSSize(width: 800, height: 1_000),
+                             NSSize(width: 1_200, height: 700)] {
+                    view.setFrameSize(size)
+                    for index in overrides.indices {
+                        view.currentSpineIndex = index
+                        let metrics = view.screenMetrics(for: view.settings, spineIndex: index)
+                        let context = "\(flow) \(columnMode) \(size) \(overrides[index])"
+                        XCTAssertEqual(view.plannedPagesPerScreen, metrics.pagesPerScreen, context)
+                        XCTAssertEqual(view.activeInsets,
+                                       metrics.pagesPerScreen == 2
+                                           ? settings.spreadInsets : settings.insets, context)
+                        XCTAssertEqual(view.contentFrame.size, metrics.contentSize, context)
+                        planned.insert(metrics.pagesPerScreen)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(planned, [1, 2])
+    }
+
+    /// Washi-6ui: 表示と census・サムネイルは setup の辞書を別々に組み立てる。ページ割りに
+    /// 効く値が片方だけ変わると、実測したページ数と表示がずれるので、同じであることを
+    /// 確かめる(余白の内側に組むリフロー項目。全面に置く項目は寸法が意図して違う)
+    func testReaderAndMetricsSendTheSamePaginationOptions() throws {
+        let keys: [EPUBScriptSetupOptionKey] = [
+            .width, .height, .gap, .spread, .gutter, .flow, .fontScale, .defaultFontCSS,
+        ]
+        func subset(_ json: String) throws -> NSDictionary {
+            let options = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return NSDictionary(dictionary: try Dictionary(uniqueKeysWithValues: keys.map {
+                ($0.rawValue, try XCTUnwrap(options[$0], "\($0)"))
+            }))
+        }
+        let overrides = ["", "rendition:spread-none", "rendition:spread-both",
+                         "rendition:flow-scrolled-doc"]
+        let view = EPUBReaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        defer { view.unload() }
+        view.load(publication: try scrollPublication(
+            flow: "paginated", modes: overrides.map { _ in "horizontal-tb" }, overrides: overrides))
+        var custom = EPUBReaderSettings()
+        custom.fontScale = 1.1
+        custom.pageGap = 31.5
+        custom.insets = EPUBReaderInsets(top: 12.3, left: 40, bottom: 9.9, right: 44)
+        custom.spreadInsets = EPUBReaderInsets(top: 20, left: 80.5, bottom: 20, right: 90)
+        custom.defaultFontFamily = "Hiragino Mincho ProN"
+        custom.lineHeightScale = 1.6
+        var spreads: Set<Bool> = []
+        for settings in [EPUBReaderSettings(), custom] {
+            for columnMode in [EPUBColumnMode.auto, .single, .double] {
+                view.settings = settings
+                view.settings.columnMode = columnMode
+                for size in [NSSize(width: 700, height: 900), NSSize(width: 1_280.5, height: 720.25)] {
+                    view.setFrameSize(size)
+                    for index in overrides.indices {
+                        view.currentSpineIndex = index
+                        let shown = try subset(view.setupOptionsJSON())
+                        let measured = try subset(view.currentScreenMetrics.censusOptionsJSON)
+                        XCTAssertEqual(shown, measured, "\(columnMode) \(size) \(overrides[index])")
+                        spreads.insert(try XCTUnwrap(shown["spread"] as? Bool))
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(spreads, [true, false])
+    }
+
     /// cooViewer-oxr.51: 単ページ override の spine を直接開く場合、旧項目の
     /// 見開き余白を WebView の初期フレームへ残さない。
     func testSpineTransitionUpdatesFrameForItemSpreadInsets() throws {

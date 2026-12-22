@@ -60,10 +60,9 @@ extension ReaderScripts {
             return { x: bounds.left + rect.x * item.scale, y: bounds.top + rect.y * item.scale,
                      w: rect.w * item.scale, h: rect.h * item.scale };
         }
-        // DOMRect を素の { x, y, w, h } に写す(pageScript の plainRect と同じ形)。
-        function plainRect(rect) {
-            return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
-        }
+
+        \#(rectScript)
+
         function sync(shouldReport = true) {
             if (!ready || syncing) { return; }
             syncing = true;
@@ -159,6 +158,8 @@ extension ReaderScripts {
             item.original = { showPage: child.showPage, showProgression: child.showProgression };
             child.hostPost = message => route(item, message);
             child.scrollHostWheel = event => {
+                // macOS の WebKit は行単位のホイールも 1 行 = 40px に直して渡すので
+                // (WheelInput.pixelsPerLine)、行とページの単位は念のための受け皿。
                 const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? viewport() : 1;
                 const delta = horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
                     ? event.deltaX * (negative ? -1 : 1) : event.deltaY;
@@ -359,7 +360,7 @@ extension ReaderScripts {
             if (!item.roll) { return item.child.showFragment(id); }
             const target = item.frame.contentDocument.getElementById(id)
                 || Array.from(item.frame.contentDocument.getElementsByName(id))[0];
-            const rect = target && (target.getClientRects()[0] || target.getBoundingClientRect());
+            const rect = target && firstRect(target);
             return scrollTo(item.start + (rect ? rect.y * item.scale : 0), item);
         };
         api.mediaOverlayHighlight = async function (id, cls) {

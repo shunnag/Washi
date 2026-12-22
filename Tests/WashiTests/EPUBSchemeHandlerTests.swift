@@ -309,6 +309,51 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         XCTAssertEqual(task.receivedData, Data([12, 13, 14, 15]))
     }
 
+    // Washi-6ui: ひな型から組み立てても、送る文字列は 1 文字も変えない。
+    private static let cspWithScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self'"
+    private static let cspWithoutScripts =
+        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
+        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+        + "script-src 'none'; connect-src 'none'; frame-src 'self'"
+
+    /// Washi-6ui: 全体応答と部分応答は、本文・長さ・範囲のヘッダだけが違う。
+    func testWholeAndPartialResponseHeaders() async throws {
+        let handler = EPUBSchemeHandler(publication: try Self.makeImageSpinePublication())
+        let url = try XCTUnwrap(handler.url(forContainerPath: "OEBPS/images/page.png"))
+        let total = EPUBFixtures.tinyPNG.count
+        let cases: [(range: String?, status: Int, body: Data, contentRange: String?)] = [
+            (nil, 200, EPUBFixtures.tinyPNG, nil),
+            ("bytes=2-5", 206, EPUBFixtures.tinyPNG.subdata(in: 2..<6), "bytes 2-5/\(total)"),
+            // 解釈できない範囲と複数範囲は、全体で応える。
+            ("bytes=0-1,4-5", 200, EPUBFixtures.tinyPNG, nil),
+            ("items=0-1", 200, EPUBFixtures.tinyPNG, nil),
+        ]
+        for item in cases {
+            var request = URLRequest(url: url)
+            request.setValue(item.range, forHTTPHeaderField: "Range")
+            let finished = expectation(description: "応答が完了する")
+            let task = RecordingSchemeTask(request: request) { finished.fulfill() }
+            handler.webView(WKWebView(frame: .zero), start: task)
+            await fulfillment(of: [finished], timeout: 30)
+
+            XCTAssertNil(task.failure)
+            XCTAssertEqual(task.receivedData, item.body)
+            let response = try XCTUnwrap(task.response as? HTTPURLResponse)
+            XCTAssertEqual(response.statusCode, item.status)
+            var expected = [
+                "Content-Security-Policy": Self.cspWithoutScripts,
+                "Content-Type": "image/png",
+                "Content-Length": String(item.body.count),
+                "Accept-Ranges": "bytes",
+            ]
+            expected["Content-Range"] = item.contentRange
+            XCTAssertEqual(response.allHeaderFields as? [String: String], expected)
+        }
+    }
+
     /// Washi-hyt: 全体・部分応答のどちらでも、外部読み込みを制限する CSP を欠かさない。
     func testResponsesIncludeContentSecurityPolicy() async throws {
         for allowsScripts in [false, true] {
@@ -334,6 +379,7 @@ final class EPUBSchemeHandlerTests: XCTestCase {
                 XCTAssertEqual(response.statusCode, status)
                 let csp = try XCTUnwrap(response.value(
                     forHTTPHeaderField: "Content-Security-Policy"))
+                XCTAssertEqual(csp, allowsScripts ? Self.cspWithScripts : Self.cspWithoutScripts)
                 let directives = Set(csp.split(separator: ";").map {
                     $0.trimmingCharacters(in: .whitespaces)
                 })
@@ -368,6 +414,36 @@ final class EPUBSchemeHandlerTests: XCTestCase {
             let source = try XCTUnwrap(String(data: task.receivedData, encoding: .utf8))
             XCTAssertEqual(source.contains("text-combine-upright"), shouldPolyfill)
             if !shouldPolyfill { XCTAssertEqual(task.receivedData, data) }
+        }
+    }
+
+    /// Washi-6ui: 通常の応答・Range の初回・Range の命中で、同じ Content-Type を返す。
+    /// 判定する場所(背景の展開・命中時の応答)が違っても、配信する本文から決まる値は同じ。
+    func testEveryResponsePathSendsTheContentTypeOfTheServedBytes() async throws {
+        let html = #"<html><head><meta charset="Shift_JIS"/></head><body>和紙</body></html>"#
+        let shiftJIS = try XCTUnwrap(html.data(using: .shiftJIS))
+        for (mediaType, data, expected) in [
+            ("text/html", Data(html.utf8), "text/html; charset=utf-8"),
+            ("application/xhtml+xml", Data(html.utf8), "application/xhtml+xml; charset=utf-8"),
+            ("text/html", shiftJIS, "text/html; charset=Shift_JIS"),
+            ("TEXT/CSS", Data(".tcy { -epub-text-combine-horizontal: all; }".utf8), "text/css"),
+            ("audio/mpeg", Data([1, 2, 3, 4]), "audio/mpeg"),
+        ] {
+            let handler = EPUBSchemeHandler(publication: try Self.makeImageSpinePublication(
+                path: "served.bin", mediaType: mediaType, data: data))
+            let url = try XCTUnwrap(handler.url(forContainerPath: "OEBPS/served.bin"))
+            for (range, isHit) in [(nil, false), ("bytes=0-1", false), ("bytes=0-1", true)] {
+                XCTAssertEqual(handler.cachedRangeResource != nil, isHit)
+                var request = URLRequest(url: url)
+                request.setValue(range, forHTTPHeaderField: "Range")
+                let finished = expectation(description: "応答が完了する")
+                let task = RecordingSchemeTask(request: request) { finished.fulfill() }
+                handler.webView(WKWebView(frame: .zero), start: task)
+                await fulfillment(of: [finished], timeout: 10)
+                XCTAssertNil(task.failure)
+                XCTAssertEqual((task.response as? HTTPURLResponse)?.value(
+                    forHTTPHeaderField: "Content-Type"), expected, "\(mediaType) \(range ?? "全体")")
+            }
         }
     }
 
@@ -487,6 +563,42 @@ final class EPUBSchemeHandlerTests: XCTestCase {
         XCTAssertEqual((task.response as? HTTPURLResponse)?.statusCode, 206)
         XCTAssertEqual(task.receivedData, EPUBFixtures.tinyPNG.subdata(in: 0..<4))
         XCTAssertNil(handler.cachedRangeResource)
+    }
+
+    /// Washi-6ui: ラッパーに包むか・spine として描けるかを、宣言の書き方ごとに固定する。
+    /// 先頭が `;` の宣言は、Core の fallback 解決では型なし(`core`)だが、
+    /// 表示できるので Washi は次の部分を型として読む。
+    func testSpineMediaTypesDecideWrapperAndRenderability() throws {
+        let cases: [(mediaType: String, wrapped: Bool, renderable: Bool, core: Bool)] = [
+            ("application/xhtml+xml; charset=utf-8", false, true, true),
+            (" IMAGE/PNG ", true, true, true),
+            (" IMAGE/PNG ; x=y", true, true, true),
+            (" Image/SVG+XML ", false, true, true),
+            ("image/avif", true, false, false),
+            ("text/html", false, false, false),
+            (";application/xhtml+xml", false, true, false),
+            (";image/png", true, true, false),
+            (";; IMAGE/PNG ;x=y", true, true, false),
+            (" ;image/png", false, false, false),
+            (";", false, false, false),
+            ("", false, false, false),
+        ]
+        for item in cases {
+            XCTAssertEqual(EPUBSchemeHandler.requiresImageWrapper(item.mediaType),
+                           item.wrapped, item.mediaType)
+            XCTAssertEqual(EPUBMediaType.isRenderableSpineMediaType(item.mediaType),
+                           item.core, item.mediaType)
+
+            let publication = try Self.makeImageSpinePublication(
+                path: "page", mediaType: item.mediaType, data: EPUBFixtures.tinyPNG)
+            let entry = try XCTUnwrap(publication.readingOrder.first)
+            XCTAssertEqual(publication.canRenderSpineResource(entry), item.renderable,
+                           item.mediaType)
+            let handler = EPUBSchemeHandler(publication: publication)
+            let url = try XCTUnwrap(handler.url(forReadingOrderItem: entry))
+            XCTAssertEqual(EPUBSchemeHandler.isImageWrapperURL(url), item.wrapped,
+                           item.mediaType)
+        }
     }
 
     /// 大文字・空白・パラメータを含む SVG の宣言も、画像ラッパーへ変換しない。

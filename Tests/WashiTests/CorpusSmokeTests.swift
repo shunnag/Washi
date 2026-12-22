@@ -22,7 +22,7 @@ final class CorpusSmokeTests: XCTestCase {
     // 再 ZIP では通常の ZIP になるため、成功を受理する設計は維持する。
     // 両サンプルを含め、将来また失敗した場合はテストを赤くし、退行や上流の破損を検出する。
     func testPublicCorpusSmoke() throws {
-        let root = try Self.corpusDirectory()
+        let root = try CorpusLocation.directory()
         let books = Self.books(in: root)
         guard !books.isEmpty else {
             throw XCTSkip("WASHI_CORPUS_DIR に EPUB がありません: \(root.path)")
@@ -73,7 +73,7 @@ final class CorpusSmokeTests: XCTestCase {
     }
 
     func testKnownJapaneseSamples() throws {
-        let root = try Self.corpusDirectory()
+        let root = try CorpusLocation.directory()
         let books = Self.books(in: root)
         var checked = 0
         var missing = 0
@@ -117,23 +117,6 @@ final class CorpusSmokeTests: XCTestCase {
         }
 
         print("[Washi corpus] 日本語サンプル確認 \(checked) 冊、不在 \(missing) 冊")
-    }
-
-    private static func corpusDirectory() throws -> URL {
-        guard let path = ProcessInfo.processInfo.environment["WASHI_CORPUS_DIR"],
-              !path.isEmpty else {
-            throw XCTSkip("WASHI_CORPUS_DIR が未設定です")
-        }
-
-        let url = URL(fileURLWithPath: path, isDirectory: true)
-            .standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(
-            atPath: url.path, isDirectory: &isDirectory),
-              isDirectory.boolValue else {
-            throw XCTSkip("WASHI_CORPUS_DIR が存在しません: \(url.path)")
-        }
-        return url
     }
 
     private static func books(in root: URL) -> [URL] {

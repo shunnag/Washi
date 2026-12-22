@@ -45,34 +45,8 @@ extension XMLElement {
             .union(svgSkippedReadableTextElementNames)
             .union(mathMLSkippedReadableTextElementNames)
 
-    static func shouldSkipReadableTextElement(_ element: XMLElement) -> Bool {
-        guard let name = element.localName?.lowercased() else { return false }
-        if alwaysSkippedReadableTextElementNames.contains(name) { return true }
-        let isSVGTarget = svgSkippedReadableTextElementNames.contains(name)
-        let isMathMLTarget = mathMLSkippedReadableTextElementNames.contains(name)
-        // 大半の要素(p/span/a/ruby 等)は候補名ではないため、祖先走査を省く。
-        guard isSVGTarget || isMathMLTarget else { return false }
-        var ancestor: XMLNode? = element
-        while let node = ancestor {
-            if let candidate = node as? XMLElement {
-                let ancestorName = candidate.localName?.lowercased()
-                if isSVGTarget,
-                   candidate.uri == XMLNamespace.svg || ancestorName == "svg"
-                {
-                    return true
-                }
-                if isMathMLTarget,
-                   candidate.uri == XMLNamespace.mathML
-                    || ancestorName == "math"
-                {
-                    return true
-                }
-            }
-            ancestor = node.parent
-        }
-        return false
-    }
-
+    /// 本文として読まない要素か。`insideSVG` と `insideMathML` には、その要素自身が
+    /// svg・math である場合も含めて渡す(目次の文字列と本文抽出が共有する)。
     static func shouldSkipReadableTextElement(
         normalizedName name: String, insideSVG: Bool, insideMathML: Bool
     ) -> Bool {
@@ -146,11 +120,8 @@ extension XMLElement {
             let isMathML = insideMathML
                 || element.uri == XMLNamespace.mathML
                 || name == "math"
-            if Self.alwaysSkippedReadableTextElementNames.contains(name)
-                || (isSVG && Self.svgSkippedReadableTextElementNames.contains(name))
-                || (isMathML
-                    && Self.mathMLSkippedReadableTextElementNames.contains(name))
-            {
+            if Self.shouldSkipReadableTextElement(
+                normalizedName: name, insideSVG: isSVG, insideMathML: isMathML) {
                 return ""
             }
             return (element.children ?? []).map { node in
@@ -208,37 +179,60 @@ extension XMLElement {
         return result
     }
 
+    // cooViewer-oxr.6/7: 画像ページ判定専用。非本文の要素と非表示の代替文を
+    // 除いて、空白以外の文字があるか。Core では外部 CSS は評価しない。
+    // 見つけた時点で打ち切り、本文の文字列は組み立てない(Washi-6ui)。
+    // 空白は走査側(foundCharacters)と同じく Unicode スカラーごとに調べる。
+    var hasVisibleText: Bool {
+        func search(_ element: XMLElement, insideSVG: Bool) -> Bool {
+            let name = element.localName?.lowercased() ?? ""
+            let isSVG = insideSVG || name == "svg"
+            if VisibleTextRule.hidesContent(
+                ofElement: name, insideSVG: isSVG,
+                isMarkedHidden: element.attribute(forName: "hidden") != nil,
+                inlineStyle: element.attr("style")) {
+                return false
+            }
+            for node in element.children ?? [] {
+                if let child = node as? XMLElement {
+                    if search(child, insideSVG: isSVG) { return true }
+                } else if node.kind == .text, let text = node.stringValue,
+                          text.unicodeScalars.contains(where: {
+                              !CharacterSet.whitespacesAndNewlines.contains($0)
+                          }) {
+                    return true
+                }
+            }
+            return false
+        }
+        return search(self, insideSVG: false)
+    }
+}
+
+/// 画像だけの文書かを調べるときに、見える本文に数えない要素の規則。DOM の判定
+/// (`hasVisibleText`)と、DOM を作る前に除外する SAX の走査
+/// (`WashiXML.rejectsSingleImageDocument`)が共有する。食い違うと、走査が除外した
+/// 文書を DOM の判定だけが画像ページと答えうる(Washi-6ui)。
+/// JS の hasVisibleText(ReaderScripts)も同じ規則を持ち、WebKit ではさらに
+/// スタイルシートの display も見る。
+enum VisibleTextRule {
+    /// 要素の中身が見えないか。`name` は接頭辞なしの小文字、`insideSVG` には要素自身が
+    /// svg の場合も含める。属性は要素名で決まらないときにだけ引く。
+    static func hidesContent(
+        ofElement name: String, insideSVG: Bool,
+        isMarkedHidden: @autoclosure () -> Bool,
+        inlineStyle: @autoclosure () -> String?
+    ) -> Bool {
+        if name == "script" || name == "style" { return true }
+        if insideSVG, name == "title" || name == "desc" { return true }
+        if isMarkedHidden() { return true }
+        // cooViewer-oxr.6: インラインの display:none も WebKit 側と揃える。
+        guard let style = inlineStyle() else { return false }
+        let range = NSRange(style.startIndex..<style.endIndex, in: style)
+        return displayNoneRegex.firstMatch(in: style, range: range) != nil
+    }
+
     private static let displayNoneRegex = try! NSRegularExpression(
         pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
         options: [.caseInsensitive])
-
-    // cooViewer-oxr.6/7: 画像ページ判定専用。非本文の要素と非表示の代替文を
-    // 除く。Core では外部 CSS は評価しない。
-    var normalizedVisibleText: String {
-        func text(in element: XMLElement, insideSVG: Bool) -> String {
-            let name = element.localName?.lowercased() ?? ""
-            let isSVG = insideSVG || name == "svg"
-            if name == "script" || name == "style"
-                || (isSVG && (name == "title" || name == "desc"))
-                || element.attribute(forName: "hidden") != nil {
-                return ""
-            }
-            // cooViewer-oxr.6: インラインの display:none も WebKit 側と揃える。
-            if let style = element.attr("style"),
-               Self.displayNoneRegex.firstMatch(
-                   in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil {
-                return ""
-            }
-            return (element.children ?? []).map { node in
-                if let child = node as? XMLElement {
-                    return text(in: child, insideSVG: isSVG)
-                }
-                return node.kind == .text ? (node.stringValue ?? "") : ""
-            }.joined()
-        }
-        return text(in: self, insideSVG: false)
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
 }

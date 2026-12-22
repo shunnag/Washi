@@ -96,14 +96,6 @@ final class ReaderScriptHarness {
         window.close()
     }
 
-    func evaluate<T: Sendable>(_ body: String, as type: T.Type = T.self) async throws -> T {
-        try await Task(priority: .userInitiated) { @MainActor in
-            let result = try await webView.callAsyncJavaScript(
-                body, in: nil, contentWorld: WashiContentWorld.world)
-            return try XCTUnwrap(result as? T)
-        }.value
-    }
-
     /// 物理座標の検証用: viewport と綴じ代を指定して setup し、ページ数と方向を返す
     /// (PaginationGeometryTests / TrailingSpreadPageTests)。WebView の箱(`size`)と
     /// JS の viewport をわざと食い違わせる検証のための入口で、箱に合わせるなら `setup()` を使う

@@ -76,7 +76,7 @@ final class MediaOverlayController {
         playbackGeneration &+= 1
         stopAudio()
         spineIndex = index
-        overlay = publication.mediaOverlay(forSpineIndex: index)
+        overlay = mediaOverlay(forSpineIndex: index)
         guard let overlay, !overlay.parallels.isEmpty else {
             finish()
             return
@@ -134,14 +134,29 @@ final class MediaOverlayController {
     /// 停止してハイライトを消す
     func stop() {
         playbackGeneration &+= 1
+        tearDownPlayback()
+    }
+
+    // MARK: - 内部
+
+    /// 表示中の本なら、解析済みの SMIL をビューと共有する(Washi-6ui)。ビューが別の本へ
+    /// 移っていたら、この本から直接読む。
+    private func mediaOverlay(forSpineIndex index: Int) -> MediaOverlay? {
+        if let reader, reader.publication === publication {
+            return reader.mediaOverlay(forSpineIndex: index)
+        }
+        return publication.mediaOverlay(forSpineIndex: index)
+    }
+
+    /// 停止と完了に共通の後片付け。状態コールバックからホストが次の再生を始めうるので、
+    /// `playbackGeneration` は呼び出し側が前もって扱う(停止は進め、完了は控える)。
+    private func tearDownPlayback() {
         stopAudio()
         releaseAudioCache()
         clearHighlight()
         overlay = nil
         setPlaying(false)
     }
-
-    // MARK: - 内部
 
     private func stopAudio() {
         ticker?.invalidate(); ticker = nil
@@ -197,7 +212,7 @@ final class MediaOverlayController {
             else { finish(); return false }
             candidateSpineIndex = nextIndex
             candidateParIndex = 0
-            candidateOverlay = publication.mediaOverlay(forSpineIndex: nextIndex)
+            candidateOverlay = mediaOverlay(forSpineIndex: nextIndex)
             changedItem = true
             shouldSeek = true
             mayContinueAudio = false
@@ -420,11 +435,7 @@ final class MediaOverlayController {
 
     private func finish() {
         let generation = playbackGeneration
-        stopAudio()
-        releaseAudioCache()
-        clearHighlight()
-        overlay = nil
-        setPlaying(false)
+        tearDownPlayback()
         // 状態コールバックは別の本の読み込み・再生の再開・停止を行いうる。
         // 古い完了通知をその新しい操作へ届けない。
         guard generation == playbackGeneration,

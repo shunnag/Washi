@@ -244,19 +244,12 @@ public final class EPUBPageRasterizer {
         let info = try publication.fixedLayoutInfo(forSpineIndex: index)
         // cooViewer-oxr.50: device-* viewport は固定の 3:4 fallback ではなく、
         // 呼び出し元が要求した描画先の縦横比を ICB として使う。
-        let rawViewport = info.viewportIsDeviceSized
-            ? (deviceViewportSize ?? CGSize(width: 1200, height: 1600))
-            : (info.viewportSize ?? CGSize(width: 1200, height: 1600))
+        let declared = FixedLayoutViewport.declared(info, deviceSize: deviceViewportSize)
         // 悪意ある FXL は viewport(または SVG viewBox)に巨大値を宣言でき、
         // zoom 下限(0.05)ではフレームを十分に縮められず、巨大なオフスクリーン
         // スナップショット確保でプロセスが落ちる。実在の FXL ページ寸法を
         // 十分に覆う上限へ寸法自体をクランプする(NaN/0/負値も弾く)
-        let maxDimension: CGFloat = 5000
-        func sane(_ v: CGFloat, fallback: CGFloat) -> CGFloat {
-            v.isFinite && v >= 1 ? min(v, maxDimension) : fallback
-        }
-        let viewport = CGSize(width: sane(rawViewport.width, fallback: 1200),
-                              height: sane(rawViewport.height, fallback: 1600))
+        let viewport = FixedLayoutViewport.sanitized(declared, maxDimension: 5000)
 
         // 目標ピクセルに合わせて pageZoom で拡縮(backing scale 込み)。
         // takeSnapshot のピクセル寸法は WebKit が載せ先ウインドウの backing scale で

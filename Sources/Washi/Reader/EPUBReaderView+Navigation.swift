@@ -387,10 +387,7 @@ extension EPUBReaderView {
             applyOrQueueTarget(fragment.map { .fragment($0) } ?? .start)
             return
         }
-        guard let index = publication.readingOrder
-            .firstIndex(where: {
-                $0.containerPath == path || $0.resolvedContainerPath == path
-            }) else { return }
+        guard let index = publication.spineIndex(forOwnContainerPath: path) else { return }
         guard !rejectsUnloadableNavigation(to: index) else { return }
         let request = beginNavigationRequest()
         if recordsHistory { recordCurrentLocatorInHistory() }

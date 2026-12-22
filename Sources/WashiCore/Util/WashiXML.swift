@@ -5,7 +5,6 @@ enum XMLNamespace {
     static let container = "urn:oasis:names:tc:opendocument:xmlns:container"
     static let opf = "http://www.idpf.org/2007/opf"
     static let dc = "http://purl.org/dc/elements/1.1/"
-    static let xhtml = "http://www.w3.org/1999/xhtml"
     static let epubOps = "http://www.idpf.org/2007/ops"
     static let ncx = "http://www.daisy.org/z3986/2005/ncx/"
     static let xmlEnc = "http://www.w3.org/2001/04/xmlenc#"
@@ -18,7 +17,8 @@ enum XMLNamespace {
 /// XMLDocument ベースのパースヘルパ。
 /// EPUB の XML は well-formed が仕様要件だが、実在ファイルには DTD 未定義の
 /// HTML 名前実体(&nbsp; 等)が混ざることがある。既知実体を含むデータは解析の
-/// 前に数値参照へ置換し、それでも失敗したら元データを置換し直して再試行する
+/// 前に数値参照へ置換する。含まないデータの解析が失敗したときは、宣言された
+/// 文字コードで復号して UTF-8 に直したもので 1 度だけ再試行する
 /// (WebKit 側の描画には影響しない、Washi 自身がナビゲーション文書等を読む
 /// ときだけの救済)。あわせて、深い木や大量のノードなど攻撃的な XML は
 /// DOM を作る前に拒否する。
@@ -41,9 +41,6 @@ enum WashiXML {
     }
 
     private final class SingleImageRejectionScanner: NSObject, XMLParserDelegate {
-        private static let displayNoneRegex = try! NSRegularExpression(
-            pattern: #"(?:^|;)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)"#,
-            options: [.caseInsensitive])
         private var stack: [(hidden: Bool, svg: Bool)] = []
         private var bodyDepth: Int?
         private var finishedBody = false
@@ -62,17 +59,10 @@ enum WashiXML {
             if name == "body", bodyDepth == nil, !finishedBody { bodyDepth = stack.count }
             let lowered = name.lowercased()
             let svg = stack.last?.svg == true || lowered == "svg"
-            let hidden: Bool
-            if stack.last?.hidden == true || attributeDict["hidden"] != nil
-                || lowered == "script" || lowered == "style"
-                || (svg && (lowered == "title" || lowered == "desc")) {
-                hidden = true
-            } else if let style = attributeDict["style"] {
-                hidden = Self.displayNoneRegex.firstMatch(
-                    in: style, range: NSRange(style.startIndex..<style.endIndex, in: style)) != nil
-            } else {
-                hidden = false
-            }
+            let hidden = stack.last?.hidden == true || VisibleTextRule.hidesContent(
+                ofElement: lowered, insideSVG: svg,
+                isMarkedHidden: attributeDict["hidden"] != nil,
+                inlineStyle: attributeDict["style"])
             stack.append((hidden, svg))
             // 深い木は従来の構造検証に任せ、走査の状態を無制限に増やさない。
             if stack.count > maxElementDepth { parser.abortParsing(); return }
@@ -125,8 +115,11 @@ enum WashiXML {
         do {
             document = try XMLDocument(data: source, options: options)
         } catch {
-            // 前処理で拾えない実体・別の整形不良は従来どおり sanitize で再挑戦
-            let sanitized = hasNamedEntity ? source : sanitizeNormalizedEntities(normalized)
+            // 既知実体を含むデータは解析の前に同じ変換を済ませており、解析し直しても
+            // 同じ失敗になるだけなので、そのまま返す(Washi-6ui)
+            guard !hasNamedEntity else { throw error }
+            // 宣言と実体の文字コードの食い違いなどは、復号して UTF-8 に直せば読める
+            let sanitized = sanitizeNormalizedEntities(normalized)
             try validateStructure(sanitized)
             document = try XMLDocument(data: sanitized, options: options)
         }

@@ -40,8 +40,12 @@ public final class EPUBReaderView: NSView {
 
     public internal(set) var publication: EPUBPublication? {
         didSet {
-            // page-list の解決結果は本に紐づく(EPUBPublication は不変)
-            if oldValue !== publication { resolvedPrintPageListCache = nil }
+            // page-list と読み上げの解析結果は本に紐づく(EPUBPublication は不変)
+            if oldValue !== publication {
+                resolvedPrintPageListCache = nil
+                parsedMediaOverlayCache = nil
+                scrollConfigurationCache = nil
+            }
         }
     }
     public weak var delegate: (any EPUBReaderViewDelegate)?
@@ -71,6 +75,18 @@ public final class EPUBReaderView: NSView {
     /// is never modified and overlapping ranges do not nest elements.
     /// Anchors are extracted-text UTF-16 ranges, so they survive font-size,
     /// viewport and theme changes.
+    ///
+    /// 一覧はホストが持ち、開いている本とは結び付かない。`unload()` は一覧を
+    /// 空にするが、本を開いたまま `load(publication:at:)` で別の本へ替えても
+    /// 一覧は残り、前の本の範囲が新しい本に描かれうる。`load` で本を替える
+    /// ホストは、一覧も差し替える。読み込みの前に設定した一覧は、章の
+    /// 読み込みが終わり次第描かれる。
+    ///
+    /// The list belongs to the host and is not tied to a publication.
+    /// `unload()` clears it, but `load(publication:at:)` over an open book keeps
+    /// it, so ranges of the previous book may be drawn in the new one. A host
+    /// that switches books with `load` must replace the list. A list assigned
+    /// before a load is drawn as soon as the chapter is loaded.
     public var highlights: [EPUBHighlight] = [] {
         didSet {
             guard highlights != oldValue else { return }
@@ -119,6 +135,8 @@ public final class EPUBReaderView: NSView {
         let spineIndex: Int?
     }
     var resolvedPrintPageListCache: [ResolvedPrintPage]?
+    /// 直近に解析した SMIL 1 件(`mediaOverlay(forSpineIndex:)` が使う)
+    var parsedMediaOverlayCache: MediaOverlay?
     /// テスト用: applySetupResult を適用した累計回数(連続スクロールの
     /// pageChanged で同じ markers を読み飛ばすことの観測点)
     var appliedSetupResultCount = 0
@@ -181,8 +199,27 @@ public final class EPUBReaderView: NSView {
     /// spineIndex 付きの JS 通知はこの範囲の章からだけ受け入れる
     var loadedScrollGroup: Range<Int>?
     var effectiveFlow: RenditionFlow {
-        publication?.scrollConfiguration(containing: currentSpineIndex).flow ?? .auto
+        currentScrollConfiguration?.flow ?? .auto
     }
+    /// currentSpineIndex の項目の scrollConfiguration。連続表示では群の全項目を調べる走査に
+    /// なり、ホイールと scroll イベントのたびに尋ねられるので、直前の 1 項目分を覚える。
+    /// 覚えた項目の番号が違えば調べ直すので、currentSpineIndex を書き換える側は何もしなくて
+    /// よく、読み込み中も新しい項目の答えになる。読み込んだ文書の範囲である
+    /// loadedScrollGroup とは別に持つ(Washi-6ui)
+    var currentScrollConfiguration: (range: Range<Int>, flow: RenditionFlow)? {
+        guard let publication else { return nil }
+        if let cached = scrollConfigurationCache, cached.spineIndex == currentSpineIndex {
+            return (cached.range, cached.flow)
+        }
+        let configuration = publication.scrollConfiguration(containing: currentSpineIndex)
+        scrollConfigurationScanCount += 1
+        scrollConfigurationCache = (currentSpineIndex, configuration.range, configuration.flow)
+        return configuration
+    }
+    /// 上の答えを項目の番号と一緒に持つ(publication の didSet で捨てる)
+    var scrollConfigurationCache: (spineIndex: Int, range: Range<Int>, flow: RenditionFlow)?
+    /// テスト用: scrollConfiguration の走査を起こした累計回数
+    var scrollConfigurationScanCount = 0
 
     /// 過去に記録した移動位置へ戻れるかどうか。
     ///
@@ -252,6 +289,9 @@ public final class EPUBReaderView: NSView {
         /// didMoveTo と pendingRestoreLocator の解除だけ見送る(章頭などの一時的な位置を
         /// ホストに保存させない)。着地後は JS に位置を再報告させる(reportPosition)
         var isAwaitingTextAnchorLanding = false
+        /// setup を終えた文書へハイライトを送ったことがあるか。あれば、空になったことも
+        /// 送って解除する
+        var documentHasHighlights = false
         /// 読み込み前に決め、didCommit で当てる WebView の矩形と倍率
         var pendingWebViewLayout: (frame: NSRect, zoom: CGFloat, generation: Int)?
         /// spine の読み込みを始めてからコミットまでの間か(置き換えた前の読み込みの
@@ -259,6 +299,8 @@ public final class EPUBReaderView: NSView {
         /// (新しい項目の番号を前のページの上に出さない)
         /// この間に次の読み込みが始まったら、取り置いた控えを引き継ぐ(Washi-3b1)
         var isAwaitingCommit = false
+        /// 最後にコミットした文書の章(連続表示ではつないだ群、ほかは 1 章)
+        var committedChapters: Range<Int>?
 
         /// 復旧先を忘れる(WebView の作り直し・復旧できない失敗・WebContent の終了)
         mutating func resetRecovery() {
@@ -458,7 +500,7 @@ public final class EPUBReaderView: NSView {
                 deviceSizedItems.insert(index)
                 return available
             }
-            let viewport = info?.viewportSize ?? CGSize(width: 1200, height: 1600)
+            let viewport = FixedLayoutViewport.declared(info, deviceSize: available)
             // Washi-1mg: 取消しによる仮寸法は残さず、破損時の既定寸法は再利用する。
             if !Task.isCancelled { sizes[index] = viewport }
             return viewport

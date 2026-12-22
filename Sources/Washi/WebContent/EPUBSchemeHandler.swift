@@ -55,7 +55,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var scrollDocumentURL: URL? { url(forContainerPath: scrollDocumentPath) }
 
     private var liveTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
-    private typealias ResourcePayload = (data: Data, mediaType: String)
+    /// contentType は応答ヘッダへそのまま載せる値
+    private typealias ResourcePayload = (data: Data, mediaType: String, contentType: String)
     // Washi-1mg: detached は外側の取消しを継がないため、stop で両方を止める。
     private var extractionTasks: [ObjectIdentifier: Task<ResourcePayload?, Never>] = [:]
     private enum ExtractionKind {
@@ -108,6 +109,22 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     func clearRangeResourceCache() {
         cachedRangeResource = nil
         rangeResourceCacheGeneration &+= 1
+    }
+
+    /// 直前に渡した連続表示の群の章。URL の組み立ては章ごとに URLComponents を往復し、
+    /// 表示側は setup と再ページ割りのたびに群の全章を渡し直すので、群が同じ間は使い回す。
+    /// 寸法は表示位置と予算で、実在性はフォルダの本に章が置かれると変わるので含めない(Washi-6ui)
+    private var scrollItemCache: (range: Range<Int>, items: [EPUBScrollDocument.Item])?
+
+    func scrollItems(in range: Range<Int>, of publication: EPUBPublication) -> [EPUBScrollDocument.Item] {
+        // URL はこの handler の本のもの。別の本を渡されたら覚えず、使い回さない
+        guard publication === self.publication else {
+            return EPUBScrollDocument.items(in: range, of: publication, handler: self)
+        }
+        if let cached = scrollItemCache, cached.range == range { return cached.items }
+        let items = EPUBScrollDocument.items(in: range, of: publication, handler: self)
+        scrollItemCache = (range, items)
+        return items
     }
 
     /// コンテナ内パスを、この本の URL に変換する。
@@ -168,9 +185,10 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if let self, path == self.scrollDocumentPath {
                 guard self.liveTasks[id] != nil else { return }
                 self.liveTasks[id] = nil
-                self.reply(to: urlSchemeTask, url: url,
-                           data: EPUBScrollDocument.containerData,
-                           mediaType: EPUBMediaType.xhtml, rangeHeader: nil)
+                let data = EPUBScrollDocument.containerData
+                self.reply(to: urlSchemeTask, url: url, data: data,
+                           contentType: Self.contentType(for: EPUBMediaType.xhtml, data: data),
+                           rangeHeader: nil)
                 return
             }
             if Self.isImageWrapperURL(url),
@@ -182,7 +200,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard let self, self.liveTasks[id] != nil else { return }
                 self.liveTasks[id] = nil
                 self.reply(to: urlSchemeTask, url: url, data: wrapper,
-                           mediaType: EPUBMediaType.xhtml, rangeHeader: nil)
+                           contentType: Self.contentType(for: EPUBMediaType.xhtml, data: wrapper),
+                           rangeHeader: nil)
                 return
             }
             // 直近 Range リソースの命中(メディアのシーク連打)は再展開せず即応答
@@ -190,7 +209,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard self.liveTasks[id] != nil else { return }  // stop 済み
                 self.liveTasks[id] = nil
                 self.reply(to: urlSchemeTask, url: url, data: cached.data,
-                           mediaType: cached.mediaType, rangeHeader: rangeHeader)
+                           contentType: Self.contentType(for: cached.mediaType, data: cached.data),
+                           rangeHeader: rangeHeader)
                 return
             }
             let kind = ExtractionKind.forPath(path)
@@ -206,14 +226,19 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             let extraction = Task.detached(priority: .userInitiated) {
                 () -> ResourcePayload? in
                 guard !Task.isCancelled,
-                      var payload = try? publication.resource(at: path),
+                      let resource = try? publication.resource(at: path),
                       !Task.isCancelled else { return nil }
+                let mediaType = resource.mediaType
+                var data = resource.data
                 // ヘッダ検証で octet-stream になる制御文字付き宣言も、従来どおり補わない。
-                if EPUBMediaType.normalized(payload.mediaType) == EPUBMediaType.css,
-                   !payload.mediaType.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f }) {
-                    payload.data = EPUBPrefixedCSS.polyfilledStylesheet(payload.data)
+                if EPUBMediaType.normalized(mediaType) == EPUBMediaType.css,
+                   !Self.hasHeaderUnsafeBytes(mediaType) {
+                    data = EPUBPrefixedCSS.polyfilledStylesheet(data)
                 }
-                return Task.isCancelled ? nil : payload
+                guard !Task.isCancelled else { return nil }
+                // 文字コードの判定は本文全体を読むことがあるので、応答する
+                // メインスレッドではなくここで済ませる(Washi-6ui)
+                return (data, mediaType, Self.contentType(for: mediaType, data: data))
             }
             self.extractionTasks[id] = extraction
             var payload: ResourcePayload?
@@ -250,7 +275,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                                         mediaType: payload.mediaType)
             }
             self.reply(to: urlSchemeTask, url: url,
-                       data: payload.data, mediaType: payload.mediaType,
+                       data: payload.data, contentType: payload.contentType,
                        rangeHeader: rangeHeader)
         }
     }
@@ -303,9 +328,15 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
-    static func contentType(for mediaType: String, data: Data) -> String {
+    /// ヘッダに載せられない制御文字を含むか。背景の展開処理からも呼ぶ(Washi-6ui)。
+    nonisolated private static func hasHeaderUnsafeBytes(_ value: String) -> Bool {
+        value.utf8.contains { $0 < 0x20 || $0 == 0x7f }
+    }
+
+    /// 応答の Content-Type。背景の展開処理からも呼ぶ(Washi-6ui)。
+    nonisolated static func contentType(for mediaType: String, data: Data) -> String {
         // Washi-hyt: 制御文字でヘッダが捨てられ、WebKit の型推測へ戻るのを防ぐ。
-        guard !mediaType.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f }) else {
+        guard !hasHeaderUnsafeBytes(mediaType) else {
             return "application/octet-stream"
         }
         let type = EPUBMediaType.normalized(mediaType)
@@ -337,7 +368,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         else { return contentType }
         // cooViewer-oxr.12: UTF-8 として正しい本文では古い meta 宣言を採用せず、
         // WebKit が誤った Shift_JIS 等で再解釈しないよう明示的に UTF-8 を返す。
-        // メインスレッドで本文全体の String を確保せず、生バイトの UTF-8 妥当性だけを検査する。
+        // 本文全体の String を確保せず、生バイトの UTF-8 妥当性だけを検査する。
         if isValidUTF8(data) {
             return "\(type); charset=utf-8"
         }
@@ -345,7 +376,7 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     /// RFC 3629 に従うゼロ確保の UTF-8 バイト列妥当性検査。
-    private static func isValidUTF8(_ data: Data) -> Bool {
+    nonisolated private static func isValidUTF8(_ data: Data) -> Bool {
         data.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
             var i = 0
@@ -396,13 +427,19 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private static let cspAllowingScripts =
+        contentSecurityPolicy(scriptSource: "'self' 'unsafe-inline'")
+    private static let cspDisallowingScripts = contentSecurityPolicy(scriptSource: "'none'")
+
+    // 本のスクリプトを許すかどうかで変わるのは script-src だけ。
+    // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
+    // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
+    // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
+    // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
+    private static func contentSecurityPolicy(scriptSource: String) -> String {
         "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
-        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-        + "script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self'"
-    private static let cspDisallowingScripts =
-        "default-src 'self'; img-src 'self' data:; media-src 'self' data:; "
-        + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-        + "script-src 'none'; connect-src 'none'; frame-src 'self'"
+            + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+            + "script-src \(scriptSource); connect-src 'none'; frame-src 'self'"
+    }
 
     static func isImageWrapperURL(_ url: URL) -> Bool {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -410,10 +447,8 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             ?? false
     }
 
-    private static func requiresImageWrapper(_ value: String) -> Bool {
-        let mediaType = value.split(separator: ";", maxSplits: 1).first?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased() ?? ""
+    static func requiresImageWrapper(_ value: String) -> Bool {
+        let mediaType = EPUBMediaType.normalizedSkippingEmptyParts(value)
         // SVG は外部 CSS・画像・フォントを参照するコンテンツ文書なので、
         // 画像モードに制限する <img> へ包まず main resource として配信する。
         return mediaType.hasPrefix("image/") && mediaType != EPUBMediaType.svg
@@ -444,54 +479,38 @@ public final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private func reply(to task: any WKURLSchemeTask, url: URL,
-                       data: Data, mediaType: String, rangeHeader: String?) {
+                       data: Data, contentType: String, rangeHeader: String?) {
         // cooViewer-oxr.46 C30: Cache-Control を付けない。非 HTTP スキームの
         // サブリソースへ WebKit が与える無期限鮮度を no-store が打ち消しており、
         // 章送り・census 全項目・サムネイルのたびに同じ CSS/フォントを再 inflate
         // していた。ホスト名は本ごとの UUID なので別の本と取り違えることはなく、
         // データストアは nonPersistent なのでディスクにも残らない。
-        // cooViewer-oxr.46 C50: frame-src は 'self'。'none' だと同じ
-        // コンテナ内の iframe(EPUB 3.3 が認める非スクリプトのものを
-        // 含む)まで空枠になる。外部への埋め込みは default-src 'self' と
-        // オリジン分離(ホスト名が本ごとの UUID)で塞がったまま。
         var headers: [String: String] = [
             "Content-Security-Policy": allowsScripts
                 ? Self.cspAllowingScripts : Self.cspDisallowingScripts,
+            "Content-Type": contentType,
+            "Accept-Ranges": "bytes",
         ]
-        let mediaType = Self.contentType(for: mediaType, data: data)
-        headers["Content-Type"] = mediaType
-
+        var statusCode = 200
+        var body = data
         // Range 要求(audio/video のシーク)には 206 で応える
         if let rangeHeader, rangeHeader.hasPrefix("bytes="),
            let range = Self.parseRange(rangeHeader, total: data.count) {
             let base = data.startIndex
-            let slice = data.subdata(in: (base + range.lowerBound)..<(base + range.upperBound))
-            headers["Content-Length"] = String(slice.count)
-            headers["Accept-Ranges"] = "bytes"
+            statusCode = 206
+            body = data.subdata(in: (base + range.lowerBound)..<(base + range.upperBound))
             headers["Content-Range"] =
                 "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(data.count)"
-            guard let response = HTTPURLResponse(
-                url: url, statusCode: 206, httpVersion: "HTTP/1.1",
-                headerFields: headers) else {
-                task.didFailWithError(URLError(.cannotParseResponse))
-                return
-            }
-            task.didReceive(response)
-            task.didReceive(slice)
-            task.didFinish()
-            return
         }
-
-        headers["Content-Length"] = String(data.count)
-        headers["Accept-Ranges"] = "bytes"
+        headers["Content-Length"] = String(body.count)
         guard let response = HTTPURLResponse(
-            url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+            url: url, statusCode: statusCode, httpVersion: "HTTP/1.1",
             headerFields: headers) else {
             task.didFailWithError(URLError(.cannotParseResponse))
             return
         }
         task.didReceive(response)
-        task.didReceive(data)
+        task.didReceive(body)
         task.didFinish()
     }
 

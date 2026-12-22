@@ -22,7 +22,7 @@ private final class KeyEventSpy: EPUBReaderViewDelegate {
 /// EPUBScrollDocument.install の user script(コンテナには continuousScrollScript、
 /// 章 iframe には pageScript)を組み、"washi" メッセージを記録する。
 @MainActor
-private final class ContinuousScrollHarness {
+private final class ContinuousScrollHarness: ScriptMessageHarness {
     let window: NSWindow
     let webView: WKWebView
     let messages = RenderingLifecycleMessageRecorder()
@@ -82,26 +82,6 @@ private final class ContinuousScrollHarness {
             forName: "washi", contentWorld: WashiContentWorld.world)
         window.contentView = nil
         window.close()
-    }
-
-    func evaluate<T: Sendable>(_ body: String, as type: T.Type = T.self) async throws -> T {
-        try await Task(priority: .userInitiated) { @MainActor in
-            let result = try await webView.callAsyncJavaScript(
-                body, in: nil, contentWorld: WashiContentWorld.world)
-            return try XCTUnwrap(result as? T)
-        }.value
-    }
-
-    func settleMessages() async throws {
-        try await Task.sleep(for: .milliseconds(350))
-    }
-
-    func waitForMessage(type: String) async throws -> Bool {
-        for _ in 0..<50 {
-            if messages.count(type: type) > 0 { return true }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        return false
     }
 }
 

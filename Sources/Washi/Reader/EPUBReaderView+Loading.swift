@@ -49,20 +49,15 @@ extension EPUBReaderView {
         guard let request = preparePublication(nil) else { return }
         // 破棄前に開始した setup・めくりの応答も、次の本へ持ち越さない。
         spineLoadGeneration += 1
-        webView?.navigationDelegate = nil
-        webView?.uiDelegate = nil
-        webView?.stopLoading()
-        webView?.removeFromSuperview()
+        detachWebView()
         webView = nil
         networkLockdownTask?.cancel()
         networkLockdownTask = nil
         networkLockdownReady = false
         schemeHandler = nil
-        messageProxy?.owner = nil
         messageProxy = nil
         currentNavigation = nil
         spineLoad = SpineLoadState()
-        spineNavigationGate = SpineNavigationGate()
         // 再ページ割りの予約は preparePublication が取り消し済み
         repagination = RepaginationState()
         currentSpineIndex = 0
@@ -131,8 +126,24 @@ extension EPUBReaderView {
         guard let publication else { return }
         _ = beginNavigationRequest()
         let locator = currentLocator
+        // 錨への着地を待っていれば、読み込み・復旧と同じく同じ文へ戻る。loadSpineItem は
+        // 錨付きの読み込みを要求の続きとみなして残すので、作り直しで中断した
+        // go(to:textRange:) はここで終わらせる(Washi-6ui)
+        cancelPendingTextRangeRequest()
         rebuildWebView(for: publication)
-        loadSpineItem(at: locator.spineIndex, target: .progression(locator.progression))
+        loadSpineItem(at: locator.spineIndex, target: PendingTarget(restoring: locator))
+    }
+
+    /// 今の WebView を画面と通知から切り離す(本を閉じるとき・WebView を作り直すとき)。
+    /// 旧 WebView から遅れて届くメッセージと遷移の判定を、次の文書に持ち越さない。
+    /// 参照は残すので、捨てるか置き換えるかは呼び出し側が決める
+    private func detachWebView() {
+        webView?.navigationDelegate = nil
+        webView?.uiDelegate = nil
+        webView?.stopLoading()
+        webView?.removeFromSuperview()
+        messageProxy?.owner = nil
+        spineNavigationGate = SpineNavigationGate()
     }
 
     private func rebuildWebView(for publication: EPUBPublication) {
@@ -143,12 +154,7 @@ extension EPUBReaderView {
         // cooViewer-t4e: ホストが追加したオーバーレイを再構築後の webView で
         // 覆わないよう、旧 webView が占めていた z 位置を保存する。
         let oldWebViewIndex = webView.flatMap { subviews.firstIndex(of: $0) }
-        webView?.navigationDelegate = nil
-        webView?.uiDelegate = nil
-        webView?.stopLoading()
-        webView?.removeFromSuperview()
-        messageProxy?.owner = nil
-        spineNavigationGate = SpineNavigationGate()
+        detachWebView()
 
         let handler = EPUBSchemeHandler(publication: publication,
                                         allowsScripts: settings.allowsScriptedContent)
@@ -364,13 +370,10 @@ extension EPUBReaderView {
         // foldTurnCover 経由で各カバーの時間切れ回収タスクも確実に止める
         let keepsPageCover = turn.pendingSpineTurn?.animated == false && webView.url != nil
         if !preservingTurnCover && !keepsPageCover { clearPendingSpineTurn() }
-        let survivor = turn.pendingSpineTurn?.cover
-        for overlay in turn.turnOverlays where overlay !== survivor {
-            foldTurnCover(overlay)
-        }
+        foldTurnCoversExceptPending()
         // 縮退後の scrolled-doc もコンテナ文書が発行する位置通知を受け取る。
         loadedScrollGroup = publication.renderingFlow(at: index) == .scrolledContinuous
-            ? publication.scrollGroup(containing: index) : nil
+            ? currentScrollConfiguration?.range : nil
         isFixedLayoutItem =
             publication.package.effectiveLayout(for: entry.itemRef) == .prePaginated
             && !EPUBScreenMetrics.isScrolled(effectiveFlow)
@@ -499,6 +502,11 @@ extension EPUBReaderView {
         if !preservingPageCover || turn.pendingSpineTurn?.animated != false {
             clearPendingSpineTurn()
         }
+        foldTurnCoversExceptPending()
+    }
+
+    /// 次の章の表示を待つ持ち越しカバーだけを残して、めくりのカバーを畳む
+    private func foldTurnCoversExceptPending() {
         let survivor = turn.pendingSpineTurn?.cover
         for overlay in turn.turnOverlays where overlay !== survivor { foldTurnCover(overlay) }
     }

@@ -13,7 +13,7 @@ final class CensusResumeCorpusTests: XCTestCase {
     private static let maximumSpineItems = 40
 
     func testInterruptedAndResumedCensusMatchesUninterruptedCensus() async throws {
-        let root = try Self.corpusDirectory()
+        let root = try CorpusLocation.directory()
         let books = Self.reflowableBooks(in: root)
         guard !books.isEmpty else {
             throw XCTSkip("WASHI_CORPUS_DIR にリフローの EPUB がありません: \(root.path)")
@@ -80,20 +80,6 @@ final class CensusResumeCorpusTests: XCTestCase {
         }
         print("[Washi census resume] 合計 \(books.count) 冊、成功 \(passed) 冊、"
               + "\(ContinuousClock.now - suiteStart)")
-    }
-
-    private static func corpusDirectory() throws -> URL {
-        guard let path = ProcessInfo.processInfo.environment["WASHI_CORPUS_DIR"],
-              !path.isEmpty else {
-            throw XCTSkip("WASHI_CORPUS_DIR が未設定です")
-        }
-        let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-              isDirectory.boolValue else {
-            throw XCTSkip("WASHI_CORPUS_DIR が存在しません: \(url.path)")
-        }
-        return url
     }
 
     /// パス順に走査し、開けて spine が上限以下でリフロー項目を含む本を先頭から

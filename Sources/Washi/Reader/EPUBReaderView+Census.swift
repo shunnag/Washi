@@ -147,14 +147,17 @@ extension EPUBReaderView {
     }
 
     private func censusProgressionDivisions(at index: Int, count: Int) -> Int {
-        if let publication, publication.renderingFlow(at: index) == .scrolledContinuous,
-           index < publication.scrollGroup(containing: index).upperBound - 1 { return count }
-        return count - 1
+        guard let publication, publication.renderingFlow(at: index) == .scrolledContinuous
+        else { return count - 1 }
+        // 現在の項目なら覚えてある範囲を使う。別の項目を調べた結果では覚えを置き換えない
+        // (しおりの一覧などから呼ばれ、現在の項目の走査をやり直させるため)
+        let group = scrollConfigurationCache.flatMap { $0.spineIndex == index ? $0.range : nil }
+            ?? publication.scrollGroup(containing: index)
+        return index < group.upperBound - 1 ? count : count - 1
     }
 
     static func clampedProgression(_ value: Double) -> Double {
-        guard !value.isNaN else { return 0 }
-        return min(1, max(0, value))
+        EPUBLocator.clampedProgression(value)
     }
 
     // MARK: - 画面サムネイル(ホストの一覧 UI 用)
@@ -169,7 +172,7 @@ extension EPUBReaderView {
     /// single-image item resolves to 1 at run time, but this is the planned
     /// value for "what a reflowable text item would be").
     public var plannedPagesPerScreen: Int {
-        currentScreenMetrics.pagesPerScreen
+        isSpread ? 2 : 1
     }
 
     /// 画面計画を単ページと見開きの間で切り替える。``pagesPerScreen`` と

@@ -35,7 +35,46 @@ final class RenderingLifecycleMessageRecorder: NSObject, WKScriptMessageHandler 
     }
 }
 
-extension ReaderScriptHarness {
+/// WashiContentWorld で JS を動かし、届いた "washi" メッセージを待つハーネスに共通の操作。
+/// 1 章だけの ReaderScriptHarness と、連続スクロール文書のハーネスが使う(Washi-6ui)
+@MainActor
+protocol ScriptMessageHarness {
+    var webView: WKWebView { get }
+    var messages: RenderingLifecycleMessageRecorder { get }
+}
+
+extension ScriptMessageHarness {
+    func evaluate<T: Sendable>(_ body: String, as type: T.Type = T.self) async throws -> T {
+        let webView = webView
+        return try await Task(priority: .userInitiated) { @MainActor in
+            let result = try await webView.callAsyncJavaScript(
+                body, in: nil, contentWorld: WashiContentWorld.world)
+            return try XCTUnwrap(result as? T)
+        }.value
+    }
+
+    func settleMessages() async throws {
+        try await Task.sleep(for: .milliseconds(350))
+    }
+
+    func waitForMessage(type: String) async throws -> Bool {
+        for _ in 0..<50 {
+            if messages.count(type: type) > 0 { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
+    func waitForMessageCount(type: String, count: Int) async throws -> Bool {
+        for _ in 0..<50 {
+            if messages.count(type: type) >= count { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+}
+
+extension ReaderScriptHarness: ScriptMessageHarness {
     /// "washi" メッセージを RenderingLifecycleMessageRecorder で記録するハーネスを組む
     static func renderingLifecycle(bodyHTML: String) throws -> ReaderScriptHarness {
         try ReaderScriptHarness(
@@ -78,25 +117,5 @@ extension ReaderScriptHarness {
                                      file: file, line: line)
             throw error
         }
-    }
-
-    func settleMessages() async throws {
-        try await Task.sleep(for: .milliseconds(350))
-    }
-
-    func waitForMessage(type: String) async throws -> Bool {
-        for _ in 0..<50 {
-            if messages.count(type: type) > 0 { return true }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        return false
-    }
-
-    func waitForMessageCount(type: String, count: Int) async throws -> Bool {
-        for _ in 0..<50 {
-            if messages.count(type: type) >= count { return true }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        return false
     }
 }

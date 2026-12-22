@@ -54,6 +54,8 @@ final class EPUBScreenThumbnailRenderer {
     private var pendingRenderRequestCount = 0
     private var loadedSpineIndex: Int?
     private var loadedOptionsJSON: String?
+    /// 直前の要求の基底 JSON に対する計画。画面の一覧は同じ条件の要求が続くので 1 つで足りる
+    private var setupPlanner: EPUBItemSetupPlanner?
     /// FIFO 直列化(EPUBPageRasterizer と同じチェーン方式)
     private let queue = EPUBOffscreenJobQueue()
     /// invalidate 後は新規レンダーを受け付けない(再利用はしない前提)
@@ -92,6 +94,7 @@ final class EPUBScreenThumbnailRenderer {
         // 15 秒タイムアウトまでサムネイル要求を残さない。
         host.release()
         forgetLoadedDocument()
+        setupPlanner = nil
         fxlRasterizer?.invalidate()
         fxlRasterizer = nil
         fxlAllowsScriptedContent = nil
@@ -157,6 +160,13 @@ final class EPUBScreenThumbnailRenderer {
         }
     }
 
+    private func planner(for optionsJSON: String) -> EPUBItemSetupPlanner {
+        if let setupPlanner, setupPlanner.optionsJSON == optionsJSON { return setupPlanner }
+        let planner = EPUBItemSetupPlanner(optionsJSON: optionsJSON)
+        setupPlanner = planner
+        return planner
+    }
+
     private func render(spineIndex: Int, pageInItem: Int, optionsJSON: String,
                         contentSize: NSSize,
                         size: ScreenThumbnailSize) async -> CGImage? {
@@ -164,26 +174,12 @@ final class EPUBScreenThumbnailRenderer {
               publication.readingOrder.indices.contains(spineIndex) else { return nil }
         let entry = publication.readingOrder[spineIndex]
         let flow = publication.renderingFlow(at: spineIndex)
-        // ライブ側の contentFrame と同じ項目単位の判断にそろえる。そろえないと
-        // サムネイルだけ余白ぶん内側の箱になり、画像の収まりが実表示と食い違う。
-        // 画像だけの項目かの判定は章の展開と解析を伴うので、メインスレッドの外で行う
-        let book = publication
-        let fillsViewport = await Task.detached(priority: Task.currentPriority) {
-            EPUBScreenMetrics.fillsViewport(book, spineIndex: spineIndex)
-        }.value
-        guard !isInvalidated, !Task.isCancelled else { return nil }
-        let plan = EPUBScreenMetrics.setupPlan(
-            optionsJSON: optionsJSON,
-            applying: publication.package.effectiveSpread(for: entry.itemRef), flow: flow,
-            fullViewport: fillsViewport)
-        let optionsJSON = plan.optionsJSON
-        let contentSize = plan.contentSize.width >= 1 && plan.contentSize.height >= 1
-            ? plan.contentSize : contentSize
-        let allowsScriptedContent = EPUBScreenMetrics.allowsScriptedContent(
-            in: optionsJSON)
+        let planner = planner(for: optionsJSON)
+        let allowsScriptedContent = planner.allowsScriptedContent
         if publication.package.effectiveLayout(for: entry.itemRef) == .prePaginated,
            !EPUBScreenMetrics.isScrolled(flow) {
-            // FXL は viewport・spread 指定を解釈する専用ラスタライザで
+            // FXL は viewport・spread 指定を解釈する専用ラスタライザで描く。
+            // 項目の setup は使わないので導かない
             if fxlRasterizer == nil
                 || fxlAllowsScriptedContent != allowsScriptedContent {
                 fxlRasterizer?.invalidate()
@@ -196,6 +192,11 @@ final class EPUBScreenThumbnailRenderer {
             return try? await fxlRasterizer.renderPage(
                 atSpineIndex: spineIndex, thumbnailSize: size)
         }
+        let plan = await planner.plan(forSpineIndex: spineIndex, of: publication,
+                                      fallbackSize: contentSize)
+        guard !isInvalidated, !Task.isCancelled else { return nil }
+        let optionsJSON = plan.optionsJSON
+        let contentSize = plan.contentSize
         prepareIfNeeded(contentSize: contentSize,
                         allowsScriptedContent: allowsScriptedContent)
         guard let webView = host.webView, let schemeHandler = host.schemeHandler
@@ -338,15 +339,9 @@ final class EPUBScreenThumbnailRenderer {
                                  allowsScriptedContent: Bool) {
         // 画面外・非表示・クリック不可(census/ラスタライザと同じ方式)。
         // 寸法は新しい spine 項目を読み込むときにだけそろえる。
-        let didRebuildWebView = host.prepare(
-            size: contentSize, allowsScriptedContent: allowsScriptedContent,
-            makeSchemeHandler: {
-                EPUBSchemeHandler(publication: publication,
-                                  allowsScripts: allowsScriptedContent)
-            },
-            installUserScripts: { controller, handler in
-                EPUBScrollDocument.install(in: controller, handler: handler)
-            })
+        let didRebuildWebView = host.prepareForReflow(
+            publication: publication, size: contentSize,
+            allowsScriptedContent: allowsScriptedContent)
         if didRebuildWebView {
             // cooViewer-oxr.75: 著者スクリプト許可が変われば、構成が不変の
             // WKWebView と scheme handler を同じ条件で作り直す。

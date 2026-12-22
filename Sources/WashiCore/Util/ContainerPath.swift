@@ -67,18 +67,29 @@ public enum ContainerPath {
     /// は Cf(ZWNJ・ZWJ・ソフトハイフン等)も含み、ペルシア語・インド系文字・絵文字の
     /// 正当なファイル名まで読めなくなる。
     static func isSafeContainerPath(_ path: String) -> Bool {
-        let utf8 = path.utf8
-        guard !utf8.isEmpty, utf8.first != UInt8(ascii: "/") else { return false }
+        !path.isEmpty && hasOnlyPlainSegments(path, rejectingControlBytes: true)
+    }
+
+    /// 空の成分・"."・".." が無い(= 分割して畳み込んでも変わらない)か。空文字列には
+    /// 成分が無いので、呼び出し側が先に扱う。`isSafeContainerPath` と `collapse` が同じ
+    /// 走査を使い、「安全なパス」が必ず「正規形」でもあるようにする。どちらもエントリや
+    /// href ごとに呼ばれるので 1 回の走査で済ませ、制御文字の検査の有無は呼び出し元で
+    /// 定数に畳ませる(Washi-6ui)。
+    @inline(__always)
+    private static func hasOnlyPlainSegments(_ path: String, rejectingControlBytes: Bool) -> Bool {
         var segmentLength = 0
         var dotCount = 0
         var sawC2 = false
-        for byte in utf8 {
-            if byte < 0x20 || byte == 0x7F { return false }
-            if sawC2 {
-                if byte >= 0x80 && byte <= 0x9F { return false }
-                sawC2 = false
-            } else if byte == 0xC2 {
-                sawC2 = true
+        for byte in path.utf8 {
+            if rejectingControlBytes {
+                if byte < 0x20 || byte == 0x7F { return false }
+                // C1(U+0080...U+009F)は UTF-8 では 0xC2 0x80...0x9F になる
+                if sawC2 {
+                    if byte >= 0x80 && byte <= 0x9F { return false }
+                    sawC2 = false
+                } else if byte == 0xC2 {
+                    sawC2 = true
+                }
             }
             if byte == UInt8(ascii: "/") {
                 if segmentLength == 0 || (dotCount == segmentLength && segmentLength <= 2) {
@@ -123,23 +134,7 @@ public enum ContainerPath {
         return String(decoding: Array(stack.joined(separator: [slash])), as: UTF8.self)
     }
 
-    private static func isAlreadyCollapsed(_ path: String) -> Bool {
-        let utf8 = path.utf8
-        guard !utf8.isEmpty else { return true }
-        var segmentLength = 0
-        var dotCount = 0
-        for byte in utf8 {
-            if byte == UInt8(ascii: "/") {
-                if segmentLength == 0 || (dotCount == segmentLength && segmentLength <= 2) {
-                    return false
-                }
-                segmentLength = 0
-                dotCount = 0
-            } else {
-                segmentLength += 1
-                if byte == UInt8(ascii: ".") { dotCount += 1 }
-            }
-        }
-        return segmentLength > 0 && !(dotCount == segmentLength && segmentLength <= 2)
+    static func isAlreadyCollapsed(_ path: String) -> Bool {
+        path.isEmpty || hasOnlyPlainSegments(path, rejectingControlBytes: false)
     }
 }

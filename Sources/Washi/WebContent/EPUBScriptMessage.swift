@@ -107,8 +107,8 @@ enum EPUBScriptSetupOptionKey: String, CaseIterable {
     /// native だけ(census / サムネイル): 項目ごとの spread と余白を再計算する
     /// ための不透明な文脈(EPUBScreenMetrics.setupPlan が読む)。
     case washiMetrics = "_washiMetrics"
-    /// census だけ: 印刷ページ境界(printPageMarkers)の走査を省く。cacheKey を成す
-    /// 基底 JSON には含めない。
+    /// census だけ: ページ数しか読まない計測に要らない、印刷ページ境界(printPageMarkers)の
+    /// 走査と画像の復号の依頼を省く。cacheKey を成す基底 JSON には含めない。
     case skipPrintPageMarkers
 }
 

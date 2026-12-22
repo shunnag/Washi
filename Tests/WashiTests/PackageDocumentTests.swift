@@ -142,6 +142,34 @@ final class PackageDocumentTests: XCTestCase {
         XCTAssertEqual(package.spine.pageProgressionDirection, .byDefault)
     }
 
+    /// Washi-6ui: id の無い belongs-to-collection も数え、refine は id で結ぶ。
+    /// 宣言が無ければ空になる。
+    func testCollectionsWithAndWithoutIDs() throws {
+        func package(_ meta: String) throws -> EPUBPackage {
+            try parse("""
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+                  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                    <dc:identifier id="uid">x</dc:identifier>
+                    <dc:title>t</dc:title><dc:language>ja</dc:language>
+                    \(meta)
+                  </metadata>
+                  <manifest/><spine/>
+                </package>
+                """)
+        }
+        XCTAssertTrue(try package("").metadata.collections.isEmpty)
+        let collections = try package("""
+            <meta property="belongs-to-collection">単独</meta>
+            <meta property="belongs-to-collection" id="c">全集</meta>
+            <meta property="belongs-to-collection" refines="#c">入れ子</meta>
+            <meta refines="#c" property="collection-type">series</meta>
+            <meta refines="#c" property="group-position">2</meta>
+            """).metadata.collections
+        XCTAssertEqual(collections.map(\.name), ["単独", "全集"])
+        XCTAssertEqual(collections.map(\.type), [nil, "series"])
+        XCTAssertEqual(collections.map(\.groupPosition), [nil, "2"])
+    }
+
     func testItemRefRenditionOverride() throws {
         let opf = """
         <?xml version="1.0"?>

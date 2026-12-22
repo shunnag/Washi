@@ -125,4 +125,76 @@ final class ContainerPathTests: XCTestCase {
             XCTAssertTrue(ContainerPath.isSafeContainerPath(path), path)
         }
     }
+
+    /// Washi-6ui: 安全性の検査と「畳み込み不要」の判定は同じ走査を共有する。まとめる前の
+    /// 安全性の検査と、成分に分けて見る「畳み込み不要」の定義(下の reference)に、短い
+    /// 文字列の全組み合わせ・全制御文字で一致すること。
+    func testPathChecksMatchTheirSeparateDefinitions() {
+        func combinations(of alphabet: [String], upTo length: Int) -> [String] {
+            var all = [""]
+            var last = [""]
+            for _ in 0..<length {
+                last = last.flatMap { head in alphabet.map { head + $0 } }
+                all += last
+            }
+            return all
+        }
+        // 区切りと点の並びは長めに、制御文字と隣り合うバイトは短めに尽くす
+        var paths = combinations(of: ["a", ".", "/"], upTo: 7)
+        paths += combinations(
+            of: ["a", ".", "/", "\u{0}", "\u{1F}", "\u{7F}", "\u{80}", "\u{9F}", "\u{A0}",
+                 "\u{C2}", "あ"], upTo: 3)
+        for value in UInt32(0)...0x17F {
+            guard let scalar = Unicode.Scalar(value) else { continue }
+            let character = String(Character(scalar))
+            paths += [character, "a" + character, character + "/a", "a/" + character + ".b"]
+        }
+        for path in paths {
+            let safe = ContainerPath.isSafeContainerPath(path)
+            let collapsed = ContainerPath.isAlreadyCollapsed(path)
+            if safe != referenceIsSafe(path) || collapsed != referenceIsAlreadyCollapsed(path) {
+                XCTFail("\(path.debugDescription): safe=\(safe) collapsed=\(collapsed)")
+            }
+            // 安全なパスは正規形でもある
+            if safe, !collapsed || ContainerPath.sanitize(path) != path {
+                XCTFail("\(path.debugDescription) は安全だが正規形ではない")
+            }
+        }
+        XCTAssertFalse(ContainerPath.isSafeContainerPath(""))
+        XCTAssertTrue(ContainerPath.isAlreadyCollapsed(""))
+    }
+
+    private func referenceIsSafe(_ path: String) -> Bool {
+        let utf8 = path.utf8
+        guard !utf8.isEmpty, utf8.first != UInt8(ascii: "/") else { return false }
+        var segmentLength = 0
+        var dotCount = 0
+        var sawC2 = false
+        for byte in utf8 {
+            if byte < 0x20 || byte == 0x7F { return false }
+            if sawC2 {
+                if byte >= 0x80 && byte <= 0x9F { return false }
+                sawC2 = false
+            } else if byte == 0xC2 {
+                sawC2 = true
+            }
+            if byte == UInt8(ascii: "/") {
+                if segmentLength == 0 || (dotCount == segmentLength && segmentLength <= 2) {
+                    return false
+                }
+                segmentLength = 0
+                dotCount = 0
+            } else {
+                segmentLength += 1
+                if byte == UInt8(ascii: ".") { dotCount += 1 }
+            }
+        }
+        return segmentLength > 0 && !(dotCount == segmentLength && segmentLength <= 2)
+    }
+
+    private func referenceIsAlreadyCollapsed(_ path: String) -> Bool {
+        if path.isEmpty { return true }
+        return path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+            .allSatisfy { !["", ".", ".."].contains(String(decoding: $0, as: UTF8.self)) }
+    }
 }

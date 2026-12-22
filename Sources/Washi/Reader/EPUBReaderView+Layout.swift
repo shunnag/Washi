@@ -70,9 +70,14 @@ extension EPUBReaderView {
                         : settings.insets
     }
 
-    /// 見開き判定は現在 itemref の実効 rendition:spread を含む画面計画へ一本化する
-    private var isSpread: Bool {
-        currentScreenMetrics.pagesPerScreen == 2
+    /// 現在の項目を見開きで計画するか。currentScreenMetrics.pagesPerScreen == 2 と同じ値で、
+    /// 渡す値も screenMetrics(for:spineIndex:) と揃える(flow は降格を含む effectiveFlow
+    /// ではなく renderingFlow)
+    var isSpread: Bool {
+        EPUBScreenMetrics.plannedSpread(
+            viewportSize: bounds.size, settings: settings,
+            renditionSpread: effectiveSpread(forSpineIndex: currentSpineIndex),
+            flow: publication?.renderingFlow(at: currentSpineIndex) ?? .auto)
     }
 
     /// 現在のネイティブ余白の内側にある本文ページ領域。
@@ -125,11 +130,9 @@ extension EPUBReaderView {
     /// census のキーは表示中の項目で揺らさず、文書既定を基底にする。
     /// 実測時は EPUBPaginationCensus が各 itemref の override を適用する。
     var censusScreenMetrics: EPUBScreenMetrics {
-        EPUBScreenMetrics(
-            viewportSize: bounds.size, settings: settings,
-            renditionSpread: publication?.metadata.rendition.spread ?? .auto)
-            .applyingRenditionFlow(publication?.metadata.rendition.layout == .roll
-                ? .scrolledContinuous : (publication?.metadata.rendition.flow ?? .auto))
+        let metrics = EPUBScreenMetrics(viewportSize: bounds.size, settings: settings)
+        guard let publication else { return metrics }
+        return metrics.applyingPublicationDefaults(of: publication)
     }
 
     func effectiveSpread(forSpineIndex index: Int) -> RenditionSpread {
@@ -225,13 +228,22 @@ extension EPUBReaderView {
     func fixedItemLayout() -> (frame: NSRect, zoom: CGFloat)? {
         guard webView != nil, let publication else { return nil }
         let available = contentFrame
-        let viewport = fxlViewportCache.viewport(
+        var viewport = fxlViewportCache.viewport(
             forSpineIndex: currentSpineIndex, available: available.size,
             publication: publication)
         guard viewport.width > 0, viewport.height > 0,
               available.width > 0, available.height > 0 else { return nil }
-        let scale = min(available.width / viewport.width,
-                        available.height / viewport.height)
+        func fittingScale(_ viewport: CGSize) -> CGFloat {
+            min(available.width / viewport.width, available.height / viewport.height)
+        }
+        var scale = fittingScale(viewport)
+        // 倍率を正の有限の数で表せない極端な寸法は、宣言が無いのと同じに扱う。非有限の矩形を
+        // 当てると AppKit がプロセスを止める。1 未満の辺は直さない(viewBox が比だけを表す
+        // SVG もあり、リーダーは比しか使わない)(Washi-6ui)。
+        if !(scale > 0 && scale.isFinite) {
+            viewport = FixedLayoutViewport.fallback
+            scale = fittingScale(viewport)
+        }
         let size = NSSize(width: viewport.width * scale,
                           height: viewport.height * scale)
         let fitted = NSRect(
@@ -310,11 +322,13 @@ extension EPUBReaderView {
             options[.doubleClickDelayMS] = 1_000 * (interval > 0 ? interval : 0.5)
         }
         if isFixedLayoutItem { options[.width] = 0; options[.height] = 0 }
+        if let publication, let schemeHandler,
+           let json = EPUBScrollDocument.options(options, publication: publication,
+                                                 index: currentSpineIndex, handler: schemeHandler) {
+            return json
+        }
         let data = (try? JSONSerialization.data(withJSONObject: options)) ?? Data("{}".utf8)
-        let json = String(data: data, encoding: .utf8) ?? "{}"
-        guard let publication, let schemeHandler else { return json }
-        return EPUBScrollDocument.options(json, publication: publication,
-                                          index: currentSpineIndex, handler: schemeHandler)
+        return String(data: data, encoding: .utf8) ?? "{}"
     }
 
     /// JS へ復元先の適用を依頼した時点では実位置が未確定なので、locator は
@@ -389,9 +403,6 @@ extension EPUBReaderView {
         if let dict = result as? [String: Any] {
             applySetupResult(dict)
         }
-        // cooViewer-oxr.46 C40: ページ割りが決まった後に描き直す
-        // (Range は文書に紐づくので、再ページ割りでも作り直す必要がある)
-        applyHighlights()
         if !preserveProgression {
             spineNavigationGate.dropExpectations(through: generation)
             // フレーム待ち中に次の移動が始まっても、この文書を復旧先にする。
@@ -401,10 +412,18 @@ extension EPUBReaderView {
             // cooViewer-oxr.23: 新文書の target が発行する pageChanged は
             // 受けつつ、それ以前の旧文書通知だけを loading gate で捨てる。
             spineLoad.isLoadingSpineItem = false
+            // 新しい文書にはまだ何も描いていない。読み込みの開始時に戻すと、打ち切られて
+            // 残った前の文書の解除を省いてしまうので、setup を終えた今戻す。
+            spineLoad.documentHasHighlights = false
             applyPendingTargetAfterSetup()
         }
+        // 再ページ割りの経路では通常もう false(読み込み中は予約を見送る)。取り残しへの保険
         spineLoad.isLoadingSpineItem = false
         spineLoad.pendingTarget = .start
+        // cooViewer-oxr.46 C40: ページ割りが決まった後に描き直す
+        // (Range は文書に紐づくので、再ページ割りでも作り直す必要がある)。
+        // applyHighlights は読み込み中には何も送らないので、上で解いた後に呼ぶ(Washi-6ui)
+        applyHighlights()
         if let highlight = pendingMediaOverlayHighlight {
             pendingMediaOverlayHighlight = nil
             // 新しい章の最初の区間を、表示を戻す前に強調する。

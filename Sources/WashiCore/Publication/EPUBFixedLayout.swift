@@ -17,6 +17,12 @@ public struct FixedLayoutPageInfo: Sendable {
     /// viewport の meta タグ(または SVG の viewBox)から得たページ寸法(CSS px)。
     ///
     /// Page dimensions (CSS px) from the viewport meta tag (or SVG viewBox).
+    ///
+    /// 値があれば両辺とも正の有限の数。宣言が無い、使えない、または
+    /// `viewportIsDeviceSized` が `true` なら `nil`。
+    ///
+    /// Both sides are positive and finite when present. `nil` when the size is
+    /// not declared, is unusable, or when `viewportIsDeviceSized` is `true`.
     public let viewportSize: CGSize?
     /// ビューポートが `device-width` または `device-height` を使い、現在の
     /// 描画先に合わせて寸法を決める必要があるか。
@@ -100,6 +106,11 @@ extension EPUBPublication {
     package func isSingleImageItem(atSpineIndex index: Int) -> Bool {
         guard readingOrder.indices.contains(index) else { return false }
         return singleImageItemCache.item(index) {
+            // 固定レイアウト情報を先に得ていれば、答えはその中にある。展開も解析もし直さない
+            // (Washi-6ui)。逆向きには使えない: ここでの判定は寸法を求めていない。
+            if let known = fixedLayoutInfoCache.value(for: index) {
+                return known.simpleImagePath != nil
+            }
             let entry = readingOrder[index]
             // 画像・SVG の spine 項目は、ヘッダーだけを見る fixedLayoutInfo に任せる
             if EPUBMediaType.normalized(entry.resolvedItem.mediaType).hasPrefix("image/") {
@@ -196,33 +207,12 @@ extension EPUBPublication {
         return info
     }
 
-    /// ContainerReader の公開面を増やさず、ZIP は展開前に中央ディレクトリを参照する。
-    /// 救済パスも read と同じ優先順(完全一致・ルート接頭辞・大小文字違い)で調べる。
-    /// フォルダや独自 ContainerReader では宣言サイズが無いため nil を返す
-    /// (固定レイアウトの寸法予算と、朗読音声の展開前の上限検査で共有する)。
+    /// 展開せずに分かるリソースの大きさ。どのエントリを指すか(救済を含む)は、
+    /// 読み取りと同じくコンテナが決める。フォルダや独自 ContainerReader では
+    /// 宣言サイズが無いため nil を返す(固定レイアウトの寸法予算と、朗読音声の
+    /// 展開前の上限検査で共有する)。
     package func declaredResourceSize(at path: String) -> UInt64? {
-        guard let reader = container.reader as? RescuingContainerReader,
-              let zip = reader.base as? ZipContainerReader else { return nil }
-        func size(for candidate: String) -> UInt64? {
-            guard let entry = zip.entryName(for: candidate),
-                  let info = zip.archive.info(for: entry) else { return nil }
-            return info.uncompressedSize
-        }
-        // 完全一致を先に試し、通常の本では遅延構築の小文字索引を起こさない。
-        if let found = size(for: path) { return found }
-        if !reader.rootPrefix.isEmpty, let found = size(for: reader.rootPrefix + path) {
-            return found
-        }
-        let index = reader.caseInsensitiveIndex
-        if let match = index[path.lowercased()], let found = size(for: match) {
-            return found
-        }
-        if !reader.rootPrefix.isEmpty,
-           let match = index[(reader.rootPrefix + path).lowercased()],
-           let found = size(for: match) {
-            return found
-        }
-        return nil
+        container.reader.declaredSize(path)
     }
 
     private func uncachedFixedLayoutInfo(forSpineIndex index: Int,
@@ -345,9 +335,16 @@ extension EPUBPublication {
         if isDeviceSized {
             return ParsedViewport(size: nil, isDeviceSized: true)
         }
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return ParsedViewport(size: CGSize(width: width, height: height),
-                              isDeviceSized: false)
+        guard let width, let height,
+              let size = usableSize(width: width, height: height) else { return nil }
+        return ParsedViewport(size: size, isDeviceSized: false)
+    }
+
+    /// 両辺が正の有限の数のときだけ寸法として認める。`Double` は "inf" や "nan" も、桁あふれの
+    /// 無限大も読むので、そのまま返すと矩形の計算や整数への変換でプロセスが止まる(Washi-6ui)。
+    private static func usableSize(width: Double, height: Double) -> CGSize? {
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
     }
 
     /// "500px" → 500 の数値サルベージ(EPUB RS 3.3 §8.1.2 の寛容処理)
@@ -369,13 +366,14 @@ extension EPUBPublication {
             let numbers = viewBox
                 .split(whereSeparator: { $0 == " " || $0 == "," })
                 .compactMap { Double($0) }
-            if numbers.count == 4, numbers[2] > 0, numbers[3] > 0 {
-                return CGSize(width: numbers[2], height: numbers[3])
+            if numbers.count == 4,
+               let size = usableSize(width: numbers[2], height: numbers[3]) {
+                return size
             }
         }
         if let width = root.attr("width").flatMap(parseCSSLength),
            let height = root.attr("height").flatMap(parseCSSLength) {
-            return CGSize(width: width, height: height)
+            return usableSize(width: width, height: height)
         }
         return nil
     }
@@ -393,10 +391,7 @@ extension EPUBPublication {
               let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
               let height = properties[kCGImagePropertyPixelHeight] as? NSNumber
         else { return nil }
-        let size = CGSize(width: width.doubleValue, height: height.doubleValue)
-        guard size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0 else { return nil }
-        return size
+        return usableSize(width: width.doubleValue, height: height.doubleValue)
     }
 
     /// cooViewer-oxr.91: 非描画メタデータを除き、唯一の描画内容が image の
@@ -447,7 +442,7 @@ extension EPUBPublication {
         guard let body = root.firstDescendant(localName: "body") else { return nil }
         // cooViewer-oxr.6: ReaderScripts と同じ可視テキスト・同一 src の判定。
         // style/script や隠された代替文、KCC のパネル用複製で表紙を除外しない。
-        guard body.normalizedVisibleText.isEmpty else { return nil }
+        guard !body.hasVisibleText else { return nil }
         let imgs = body.descendants(localName: "img")
         let svgImages = body.descendants(localName: "svg").flatMap { $0.descendants(localName: "image") }
         let sources = imgs.map { $0.attr("src") } + svgImages.map(\.xlinkHref)

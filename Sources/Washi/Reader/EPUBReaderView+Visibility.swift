@@ -38,30 +38,32 @@ extension EPUBReaderView {
             resumeDeferredVisibleWork()
             return
         }
-        repagination.pendingVisibleLayout = webView != nil
-        // ウインドウから外す前の再ページ割りは破棄し、復帰時の版面でやり直す。
-        cancelScheduledRepagination()
-        tearDownOffscreenRenderers()
-        // 遅れて届く再生開始の JS 応答も無効化し、非表示中の再生復活を防ぐ。
-        pauseMediaOverlay()
-        discardPageCovers()
+        suspendVisibleWork()
     }
 
     public override func viewDidHide() {
         super.viewDidHide()
-        // cooViewer-oxr.54: 進行中の計測も隠れたビューのために継続しない。
-        repagination.pendingVisibleLayout = webView != nil
-        cancelScheduledRepagination()
-        // cooViewer-oxr.54: cancel 済み measure の離脱前に再表示されても同じ
-        // WKWebView へ新旧 census を並走させないよう、エンジンごと交換する。
-        tearDownOffscreenRenderers()
-        pauseMediaOverlay()
-        discardPageCovers()
+        suspendVisibleWork()
     }
 
     public override func viewDidUnhide() {
         super.viewDidUnhide()
         resumeDeferredVisibleWork()
+    }
+
+    /// 見えなくなったビュー(ウインドウから外れた・隠れた)の仕事を止める。
+    /// 片方だけに手順を足して食い違わせないよう、どちらもここを通す(Washi-6ui)
+    private func suspendVisibleWork() {
+        repagination.pendingVisibleLayout = webView != nil
+        // 見えなくなる前の再ページ割りは破棄し、復帰時の版面でやり直す。
+        cancelScheduledRepagination()
+        // cooViewer-oxr.54: 進行中の計測も見えないビューのために継続しない。
+        // cancel 済み measure の離脱前に再表示されても同じ WKWebView へ新旧 census を
+        // 並走させないよう、エンジンごと交換する。
+        tearDownOffscreenRenderers()
+        // 遅れて届く再生開始の JS 応答も無効化し、非表示中の再生復活を防ぐ。
+        pauseMediaOverlay()
+        discardPageCovers()
     }
 
     private func resumeDeferredVisibleWork() {

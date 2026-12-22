@@ -47,14 +47,11 @@ extension EPUBPublication {
     }
 
     /// Core の公開 API を変えず、既に fallback 解決された項目の形式と実在性を
-    /// 確認する。対応形式は Core の解決条件と揃え、未知形式を推測で許可しない。
+    /// 確認する。対応形式は Core の解決条件と同じで、未知形式を推測で許可しない。
+    /// 先頭が空の宣言だけは Core より緩く読む(`normalizedSkippingEmptyParts` を参照)。
     func canRenderSpineResource(_ entry: ReadingOrderItem) -> Bool {
-        let mediaType = entry.resolvedItem.mediaType
-            .split(separator: ";", maxSplits: 1).first.map {
-                String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            } ?? ""
-        return (mediaType == EPUBMediaType.xhtml
-                || EPUBMediaType.coreImageTypes.contains(mediaType))
+        let mediaType = EPUBMediaType.normalizedSkippingEmptyParts(entry.resolvedItem.mediaType)
+        return EPUBMediaType.isRenderableSpineMediaType(mediaType)
             && resourceExists(at: entry.resolvedContainerPath)
     }
 }
